@@ -45,7 +45,7 @@ export default function RootLayout({
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-400">CodeSage</span>
               <span>•</span>
-              <span>DocuCharm Repository Index (89 Code Units)</span>
+              <span>Multi-Repository Code Intelligence Engine</span>
             </div>
             <div className="font-mono text-[11px] text-slate-500">
               TF-IDF • all-MiniLM-L6-v2 • st-codesearch • Graph Context

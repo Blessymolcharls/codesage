@@ -332,7 +332,7 @@ class RepositoryGraphBuilder:
 
         # 2. Extract Class-Method Membership & Class Inheritance
         self._extract_class_memberships_and_inheritance(
-            units, classes_by_file_and_name, graph
+            units, classes_by_file_and_name, graph, units_by_file=units_by_file
         )
 
         # 3. Extract File Imports & Module Dependencies
@@ -358,16 +358,20 @@ class RepositoryGraphBuilder:
         units: List[Dict[str, Any]],
         classes_by_file_and_name: Dict[Tuple[str, str], Dict[str, Any]],
         graph: RepositoryGraph,
+        units_by_file: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     ) -> None:
-        """Resolve function-to-class membership and class inheritance."""
+        """Resolve function-to-class membership and class inheritance across all languages."""
+        from codesage.extractors import CodeUnit
+        from codesage.language_adapters.registry import default_registry
+
+        # 1. Method to Class Membership (universal across all languages)
         for u in units:
             path = u.get("repository_relative_path") or u.get("rel_path", "")
             unit_type = u.get("unit_type")
             parent_symbol = u.get("parent_symbol")
             uid = u["unit_id"]
 
-            # Method to Class Membership
-            if unit_type == "method" and parent_symbol:
+            if unit_type in ("method", "constructor") and parent_symbol:
                 class_unit = classes_by_file_and_name.get((path, parent_symbol))
                 if class_unit:
                     class_id = class_unit["unit_id"]
@@ -388,14 +392,47 @@ class RepositoryGraphBuilder:
                         )
                     )
 
-            # Class Inheritance (extends)
-            if unit_type == "class":
-                source_code = u.get("source_text") or u.get("source_code", "")
-                m = _DART_CLASS_EXTENDS_PATTERN.search(source_code)
-                if m:
-                    sub_class, base_class = m.group(1), m.group(2)
-                    # Look for base class in same file or elsewhere in repo
-                    base_unit = classes_by_file_and_name.get((path, base_class))
+        # 2. Class Inheritance using Language Adapters
+        units_by_f = units_by_file or {}
+        for p, file_units in units_by_f.items():
+            adapter = default_registry.get_adapter_for_path(p)
+            code_units_objs = [
+                CodeUnit(
+                    unit_id=u["unit_id"],
+                    repository_relative_path=p,
+                    language=u.get("language", "unknown"),
+                    unit_type=u.get("unit_type", "unknown"),
+                    symbol_name=u.get("symbol_name"),
+                    parent_symbol=u.get("parent_symbol"),
+                    start_line=u.get("start_line", 1),
+                    end_line=u.get("end_line", 1),
+                    source_text=u.get("source_text") or u.get("source_code", ""),
+                    content_sha256="",
+                    extraction_method="",
+                    parser_status="",
+                )
+                for u in file_units
+            ]
+
+            content = "\n".join(u.get("source_text") or u.get("source_code", "") for u in file_units)
+            if self.repo_root:
+                fp = self.repo_root / p
+                if fp.exists():
+                    try:
+                        content = fp.read_text(encoding="utf-8", errors="replace")
+                    except Exception:
+                        pass
+
+            try:
+                relations = adapter.extract_inheritance(code_units_objs, content)
+            except Exception:
+                relations = []
+
+            for rel in relations:
+                uid = rel.source_unit_id
+                sub_class = rel.sub_class
+                for base_class in rel.base_classes:
+                    base_unit = classes_by_file_and_name.get((p, base_class))
                     if not base_unit:
                         for (bp, bc), bu in classes_by_file_and_name.items():
                             if bc == base_class:
@@ -408,24 +445,28 @@ class RepositoryGraphBuilder:
                                 source=f"unit:{uid}",
                                 target=f"unit:{base_unit['unit_id']}",
                                 relationship=RelationshipType.EXTENDS.value,
-                                metadata={"sub_class": sub_class, "base_class": base_class},
+                                metadata={
+                                    "sub_class": sub_class,
+                                    "base_class": base_class,
+                                    "is_interface": rel.is_interface_implementation,
+                                },
                             )
                         )
                     else:
-                        # Base class is external (e.g. StatelessWidget, StatefulWidget, ChangeNotifier)
                         graph.add_unresolved(
                             UnresolvedReference(
                                 caller_id=f"unit:{uid}",
                                 symbol_name=base_class,
                                 call_type="third_party_package",
-                                line=u.get("start_line"),
-                                reason="Base class extends external framework class",
+                                line=rel.line,
+                                reason="Base class or interface extends external library/framework",
                             )
                         )
 
     def _resolve_relative_path(self, src_path: str, import_str: str, file_paths: Set[str]) -> Optional[str]:
         """Deterministically resolve relative require/import paths to indexed repository files."""
         src_dir = posixpath.dirname(src_path.replace("\\", "/"))
+        normalized_file_paths = {p.replace("\\", "/"): p for p in file_paths}
 
         candidates: List[str] = []
 
@@ -434,31 +475,52 @@ class RepositoryGraphBuilder:
             pkg_parts = import_str[len("package:"):].split("/", 1)
             if len(pkg_parts) == 2:
                 pkg_name, rest = pkg_parts
-                # Standard Dart package structure maps package:<pkg>/<rest> to lib/<rest>
                 candidates.append(f"lib/{rest}")
                 candidates.append(f"frontend/lib/{rest}")
-                # Dynamically locate any indexed file ending with lib/<rest>
                 for fp in file_paths:
                     norm_fp = fp.replace("\\", "/")
                     if norm_fp.endswith(f"/lib/{rest}") or norm_fp == f"lib/{rest}":
                         candidates.append(norm_fp)
             if not candidates:
-                # External Flutter/Dart package (e.g. package:flutter/...)
                 return None
+
         elif import_str.startswith("."):
-            # Relative imports in JS or Dart
+            # Relative imports across JS, TS, Python, Dart
+            base_cand = posixpath.normpath(posixpath.join(src_dir, import_str))
             candidates = [
-                posixpath.normpath(posixpath.join(src_dir, import_str)),
-                posixpath.normpath(posixpath.join(src_dir, f"{import_str}.js")),
-                posixpath.normpath(posixpath.join(src_dir, f"{import_str}.dart")),
-                posixpath.normpath(posixpath.join(src_dir, import_str, "index.js")),
+                base_cand,
+                f"{base_cand}.js",
+                f"{base_cand}.jsx",
+                f"{base_cand}.ts",
+                f"{base_cand}.tsx",
+                f"{base_cand}.dart",
+                f"{base_cand}.py",
+                f"{base_cand}.java",
+                posixpath.join(base_cand, "index.js"),
+                posixpath.join(base_cand, "index.ts"),
+                posixpath.join(base_cand, "__init__.py"),
             ]
         else:
-            # Bare import like 'express', 'multer', 'pdf-lib', etc.
-            return None
-
-        # Check candidate match against known repository file paths
-        normalized_file_paths = {p.replace("\\", "/"): p for p in file_paths}
+            # Non-relative module imports: Python (e.g. 'bottle' or 'utils.helpers') or Java ('com.example.Foo')
+            as_path = import_str.replace(".", "/")
+            candidates = [
+                f"{as_path}.py",
+                f"{as_path}/__init__.py",
+                f"{as_path}.java",
+                f"{import_str}.js",
+                f"{import_str}.ts",
+            ]
+            # Check if any indexed file matches or ends with the module name
+            for fp in file_paths:
+                norm_fp = fp.replace("\\", "/")
+                if (
+                    norm_fp == f"{as_path}.py"
+                    or norm_fp.endswith(f"/{as_path}.py")
+                    or norm_fp.endswith(f"/{as_path}/__init__.py")
+                    or norm_fp.endswith(f"/{as_path}.java")
+                    or norm_fp.endswith(f"/{import_str.split('.')[-1]}.java")
+                ):
+                    candidates.append(norm_fp)
 
         for cand in candidates:
             norm_cand = cand.replace("\\", "/")
@@ -476,12 +538,13 @@ class RepositoryGraphBuilder:
         units_by_file: Dict[str, List[Dict[str, Any]]],
         graph: RepositoryGraph,
     ) -> Tuple[Dict[str, Set[str]], Dict[str, Dict[str, str]]]:
-        """Extract file imports and imported symbol maps."""
+        """Extract file imports and imported symbol maps using language adapters."""
+        from codesage.language_adapters.registry import default_registry
+
         file_to_file_imports: Dict[str, Set[str]] = {p: set() for p in file_paths}
         imported_symbols_by_file: Dict[str, Dict[str, str]] = {p: {} for p in file_paths}
 
         for p in file_paths:
-            # Gather full text either from filesystem or by assembling units
             content = ""
             if self.repo_root:
                 fp = self.repo_root / p
@@ -494,80 +557,61 @@ class RepositoryGraphBuilder:
             if not content:
                 content = "\n".join(u.get("source_text", "") for u in units_by_file.get(p, []))
 
-            # 1. JavaScript requires and imports
-            if p.endswith(".js") or p.endswith(".jsx"):
-                for m in _JS_REQUIRE_PATTERN.finditer(content):
-                    named_symbols_raw, default_symbol, import_target = m.groups()
-                    resolved_file = self._resolve_relative_path(p, import_target, file_paths)
+            adapter = default_registry.get_adapter_for_path(p)
+            try:
+                extracted = adapter.extract_imports(p, content)
+            except Exception:
+                extracted = []
 
-                    if resolved_file:
-                        file_to_file_imports[p].add(resolved_file)
-                        graph.add_edge(
-                            GraphEdge(
-                                source=f"file:{p}",
-                                target=f"file:{resolved_file}",
-                                relationship=RelationshipType.IMPORTS_FILE.value,
-                            )
+            for imp in extracted:
+                import_target = imp.import_target
+                if not import_target:
+                    continue
+
+                resolved_file = self._resolve_relative_path(p, import_target, file_paths)
+                if resolved_file:
+                    file_to_file_imports[p].add(resolved_file)
+                    graph.add_edge(
+                        GraphEdge(
+                            source=f"file:{p}",
+                            target=f"file:{resolved_file}",
+                            relationship=RelationshipType.IMPORTS_FILE.value,
                         )
+                    )
 
-                        # Handle named symbol imports: const { mergePdfs, ... } = require(...)
-                        if named_symbols_raw:
-                            sym_names = [s.strip() for s in named_symbols_raw.split(",") if s.strip()]
-                            for sym in sym_names:
-                                # Look for symbol unit in resolved_file
-                                target_unit = None
-                                for tu in units_by_file.get(resolved_file, []):
-                                    if tu.get("symbol_name") == sym:
-                                        target_unit = tu
-                                        break
-                                if target_unit:
-                                    imported_symbols_by_file[p][sym] = target_unit["unit_id"]
-                                    graph.add_edge(
-                                        GraphEdge(
-                                            source=f"file:{p}",
-                                            target=f"unit:{target_unit['unit_id']}",
-                                            relationship=RelationshipType.IMPORTS_SYMBOL.value,
-                                            metadata={"symbol": sym},
-                                        )
+                    for sym, alias in imp.imported_symbols:
+                        if sym == "*":
+                            imported_symbols_by_file[p][alias or "*"] = f"file:{resolved_file}"
+                        else:
+                            # Look for symbol unit in resolved_file
+                            target_unit = None
+                            for tu in units_by_file.get(resolved_file, []):
+                                if tu.get("symbol_name") == sym:
+                                    target_unit = tu
+                                    break
+                            if target_unit:
+                                imported_symbols_by_file[p][alias or sym] = target_unit["unit_id"]
+                                graph.add_edge(
+                                    GraphEdge(
+                                        source=f"file:{p}",
+                                        target=f"unit:{target_unit['unit_id']}",
+                                        relationship=RelationshipType.IMPORTS_SYMBOL.value,
+                                        metadata={"symbol": sym},
                                     )
-                        elif default_symbol:
-                            imported_symbols_by_file[p][default_symbol] = f"file:{resolved_file}"
-                    else:
-                        # External package like 'express', 'multer', 'pdf-lib'
-                        graph.add_unresolved(
-                            UnresolvedReference(
-                                caller_id=f"file:{p}",
-                                symbol_name=import_target,
-                                call_type="external_module",
-                                reason="External Node.js package or built-in module",
-                            )
+                                )
+                            else:
+                                imported_symbols_by_file[p][alias or sym] = f"file:{resolved_file}"
+                else:
+                    call_type = "external_module" if not imp.is_relative else "unindexed_symbol"
+                    graph.add_unresolved(
+                        UnresolvedReference(
+                            caller_id=f"file:{p}",
+                            symbol_name=import_target,
+                            call_type=call_type,
+                            line=imp.line,
+                            reason="External package, SDK library, or unindexed module",
                         )
-
-            # 2. Dart imports
-            elif p.endswith(".dart"):
-                for m in _DART_IMPORT_PATTERN.finditer(content):
-                    import_target = m.group(1)
-                    resolved_file = self._resolve_relative_path(p, import_target, file_paths)
-
-                    if resolved_file:
-                        file_to_file_imports[p].add(resolved_file)
-                        graph.add_edge(
-                            GraphEdge(
-                                source=f"file:{p}",
-                                target=f"file:{resolved_file}",
-                                relationship=RelationshipType.IMPORTS_FILE.value,
-                            )
-                        )
-                    else:
-                        # External package like 'package:flutter/material.dart'
-                        graph.add_unresolved(
-                            UnresolvedReference(
-                                caller_id=f"file:{p}",
-                                symbol_name=import_target,
-                                call_type="third_party_package",
-                                reason="External Flutter/Dart package or SDK library",
-                            )
-                        )
+                    )
 
         return file_to_file_imports, imported_symbols_by_file
 

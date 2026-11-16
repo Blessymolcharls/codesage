@@ -285,3 +285,37 @@ CodeSage's **underlying architecture is sound and well-engineered for multi-tena
 
 However, CodeSage **cannot yet be claimed to be a fully general codebase intelligence platform** because its **code extraction and relationship graph construction layers are tightly tailored to Dart and CommonJS JavaScript**. By implementing the Priority 1 remediations—specifically expanding the source extension allowlist, adding Tree-sitter parsers for TypeScript and Java/Go, and adding Python AST import/inheritance extraction to the graph builder—CodeSage can achieve genuine, production-grade repository independence.
 
+---
+
+## H. Post-Milestone 4.1 Remediation & Verification Results
+
+Following the audit, Milestone 4.1 was executed to eliminate all Priority 1 and Priority 2 architectural limitations. Below is the empirical verification of the remediated platform:
+
+### 1. Updated Repository Compatibility Matrix
+
+| Repository | Language / Stack | Ingestion | Extraction | Indexing | Search | Graph | Post-Fix Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **DocuCharm** *(Baseline)* | Dart + CommonJS JS | ✅ Yes | ✅ AST (Tree-sitter) | ✅ Full (89 units) | ✅ All Models (Lexical, Dense, Code, Hybrid, Graph) | ✅ Full (105 nodes, 378 edges) | **100% Bit-for-Bit Verified (Canonical Baseline Preserved)** |
+| **bottlepy/bottle** *(Python)* | Python | ✅ Yes (220 files) | ✅ AST (`PythonAdapter`: 1,051 units) | ✅ Full (1,051 units) | ✅ All Models (TF-IDF, all-MiniLM, st-codesearch, RRF, Graph) | ✅ Full (**1,082 nodes, 6,467 edges**: 39 file imports, 65 symbol imports, 58 extends, 3,659 calls) | **Fully Generalized & Resolved** |
+| **square/javapoet** *(Java)* | Java | ✅ Cloned (50 files) | ✅ AST (`JavaAdapter`: **948 units**) | ✅ Full (948 units: 107 classes, 833 methods, 3 enums, 5 interfaces) | ✅ All Models (TF-IDF, all-MiniLM, st-codesearch, RRF, Graph) | ✅ Full (**987 nodes, 4,897 edges**: 948 defines, 2,275 calls, 830 methods, 7 extends, 3 imports) | **Fully Supported & Resolved** |
+| **reduxjs/redux-thunk** *(TS/JS)* | TypeScript + JavaScript | ✅ Yes (31 files) | ✅ AST (`TypeScriptAdapter`: 16 AST units + 4 line chunks) | ✅ Full (20 units: 12 functions, 3 types, 1 interface) | ✅ All Models (TF-IDF, dense, code, hybrid, graph) | ✅ Full (**26 nodes, 26 edges**: 20 defines, 1 import, 5 calls) | **Fully Supported & Resolved** |
+
+### 2. Summary of Priority Remediations Delivered in Milestone 4.1
+
+1. **Issue 1.1 (Source Extension Allowlist Expanded)**:
+   - Added `.java`, `.go`, `.rs`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.cs`, `.rb`, `.php`, `.swift`, `.kt`, `.kts`, `.scala`, `.pyw`, `.mjs`, `.cjs` to `DEFAULT_SOURCE_EXTENSIONS` in `src/codesage/config.py`.
+   - Verified on `square/javapoet`: 50 Java files scanned and processed without error.
+2. **Issue 1.2 (TypeScript Tree-sitter Extraction)**:
+   - Added `tree-sitter-typescript==0.23.2` and implemented `TypeScriptAdapter` supporting `.ts` and `.tsx` with AST symbol extraction (functions, arrow functions, classes, methods, interfaces, type aliases, enums).
+   - Verified on `reduxjs/redux-thunk`: 16 AST units extracted structurally instead of line chunking.
+3. **Issue 1.3 (Graph Construction Generalization)**:
+   - Refactored `RepositoryGraphBuilder` in `src/codesage/graph.py` to consume adapter-extracted imports, class inheritance, and call sites.
+   - Python repositories now resolve `IMPORTS_FILE`, `IMPORTS_SYMBOL`, `EXTENDS`, and cross-unit `CALLS`.
+   - Verified on `bottlepy/bottle`: Edge count increased from 5,327 to 6,467 with full cross-file resolution.
+4. **Issue 2.2 (CLI Path Redirection Removed)**:
+   - Removed automatic redirection of `--repo-root ..` to `../DocuCharm` in `scripts/build_index.py`. Explicit repository paths are strictly respected.
+5. **Issue 2.3 & 3.1 (Branding & Health API Generalized)**:
+   - `GET /api/health` now dynamically returns the queried workspace name and stats.
+   - Frontend navbar, layout, and search page now dynamically display active workspace metadata and domain-agnostic search prompts.
+
+

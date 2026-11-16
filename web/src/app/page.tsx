@@ -20,11 +20,11 @@ import { WorkspaceSelector, WorkspaceMetadata } from "@/components/WorkspaceSele
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 const EXAMPLE_QUERIES = [
-  "merge multiple PDF files",
-  "cleanup temporary files",
-  "validate uploaded PDF",
-  "show custom snackbar error message",
-  "PDF preview screen state management",
+  "HTTP request handler and routing",
+  "cleanup temporary files and resources",
+  "authentication and session validation",
+  "data formatting and serialization helper",
+  "error handling and logging middleware",
 ];
 
 export default function SearchPage() {

@@ -1,27 +1,27 @@
 {
   "schema_version": "1.0.0",
-  "generated_at": "2026-11-15T16:49:48.792968+00:00",
-  "repository_label": ".candidate_source_tmp",
+  "generated_at": "2026-11-15T17:17:15.028277+00:00",
+  "repository_label": "source",
   "counts": {
     "total_files_discovered": 218,
     "total_files_indexed": 30,
     "total_files_skipped": 188,
-    "total_units_extracted": 1052,
+    "total_units_extracted": 1051,
     "by_language": {
-      "python": 1052
+      "python": 1051
     },
     "by_unit_type": {
       "class": 124,
       "function": 209,
-      "line_chunk": 3,
+      "line_chunk": 2,
       "method": 716
     },
     "by_extraction_method": {
-      "line_chunk": 3,
+      "line_chunk": 2,
       "python_ast": 1049
     },
     "by_parser_status": {
-      "fallback": 3,
+      "fallback": 2,
       "success": 1049
     }
   },
@@ -32,10 +32,29 @@
   "parser_failures": [],
   "configuration": {
     "supported_extensions": [
+      ".c",
+      ".cc",
+      ".cjs",
+      ".cpp",
+      ".cs",
+      ".cxx",
       ".dart",
+      ".go",
+      ".h",
+      ".hpp",
+      ".java",
       ".js",
       ".jsx",
+      ".kt",
+      ".kts",
+      ".mjs",
+      ".php",
       ".py",
+      ".pyw",
+      ".rb",
+      ".rs",
+      ".scala",
+      ".swift",
       ".ts",
       ".tsx"
     ],

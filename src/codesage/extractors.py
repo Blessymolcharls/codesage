@@ -635,25 +635,19 @@ class TreeSitterExtractor:
 
 
 class CodeUnitExtractor:
-    """Master extractor delegating to language-aware extractors or fallback."""
+    """Master extractor delegating to language adapters."""
 
-    def __init__(self, chunk_size: int = 50):
+    def __init__(self, chunk_size: int = 50, registry: Optional[Any] = None):
+        from codesage.language_adapters.registry import LanguageAdapterRegistry, default_registry
+
+        self.registry: LanguageAdapterRegistry = registry or default_registry
         self.tree_sitter = TreeSitterExtractor()
         self.python_ast = PythonAstExtractor()
         self.line_chunker = LineChunkExtractor(chunk_size=chunk_size)
 
     def detect_language(self, path: Path) -> str:
         """Infer canonical language name from file extension."""
-        ext = path.suffix.lower()
-        if ext == ".dart":
-            return "dart"
-        if ext in (".js", ".jsx", ".mjs", ".cjs"):
-            return "javascript"
-        if ext in (".ts", ".tsx"):
-            return "typescript"
-        if ext == ".py":
-            return "python"
-        return "text"
+        return self.registry.detect_language_name(path)
 
     def extract_from_file(
         self,
@@ -691,51 +685,9 @@ class CodeUnitExtractor:
         if not source_text.strip():
             return [], "success", []
 
-        language = self.detect_language(file_path)
-
-        # 1. Python AST
-        if language == "python":
-            units, status, warnings = self.python_ast.extract(
-                rel_path=rel_path,
-                source_text=source_text,
-                max_unit_lines=max_unit_lines,
-            )
-            if status != "fallback" and units:
-                return units, status, warnings
-            # Fallback to line chunks if AST failed
-            fallback_units = self.line_chunker.extract(
-                rel_path=rel_path,
-                source_text=source_text,
-                language=language,
-                reason=warnings[0] if warnings else "Python AST fallback",
-            )
-            return fallback_units, "fallback", warnings
-
-        # 2. Tree-sitter for Dart and JavaScript
-        if language in ("javascript", "dart") and self.tree_sitter.is_available(language):
-            units, status, warnings = self.tree_sitter.extract(
-                rel_path=rel_path,
-                source_text=source_text,
-                language=language,
-                max_unit_lines=max_unit_lines,
-            )
-            if status != "fallback" and units:
-                return units, status, warnings
-            # If no units extracted but file is non-empty, use fallback line chunks
-            fallback_units = self.line_chunker.extract(
-                rel_path=rel_path,
-                source_text=source_text,
-                language=language,
-                reason="Tree-sitter extracted 0 symbols; using line chunk fallback",
-            )
-            return fallback_units, "fallback", warnings
-
-        # 3. Fallback chunker for other languages or missing parsers
-        reason = f"Language '{language}' parser unavailable; using deterministic line chunking"
-        fallback_units = self.line_chunker.extract(
+        adapter = self.registry.get_adapter_for_path(file_path)
+        return adapter.extract_code_units(
             rel_path=rel_path,
             source_text=source_text,
-            language=language,
-            reason=reason,
+            max_unit_lines=max_unit_lines,
         )
-        return fallback_units, "fallback", [reason]

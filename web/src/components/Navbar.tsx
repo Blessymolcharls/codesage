@@ -11,6 +11,7 @@ export function Navbar() {
   const pathname = usePathname();
   const [backendStatus, setBackendStatus] = useState<"checking" | "online" | "offline">("checking");
   const [unitCount, setUnitCount] = useState<number | null>(null);
+  const [workspaceName, setWorkspaceName] = useState<string>("CodeSage Baseline");
 
   useEffect(() => {
     let isMounted = true;
@@ -21,7 +22,10 @@ export function Navbar() {
           const data = await res.json();
           if (isMounted) {
             setBackendStatus("online");
-            setUnitCount(data.indexed_units || 89);
+            setUnitCount(data.indexed_units ?? null);
+            if (data.workspace) {
+              setWorkspaceName(data.workspace);
+            }
           }
         } else {
           if (isMounted) setBackendStatus("offline");
@@ -58,7 +62,7 @@ export function Navbar() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 hidden sm:block">
-                DocuCharm Multi-Regime Code Retrieval
+                Multi-Regime Code Intelligence & Retrieval
               </p>
             </div>
           </Link>
@@ -95,7 +99,7 @@ export function Navbar() {
           {/* Workspace info */}
           <div className="hidden md:flex items-center gap-2 rounded-lg border border-white/5 bg-slate-900/60 px-2.5 py-1 text-xs text-slate-300">
             <Database className="h-3.5 w-3.5 text-cyan-400" />
-            <span>DocuCharm</span>
+            <span className="max-w-[150px] truncate">{workspaceName}</span>
             {unitCount !== null && (
               <span className="rounded bg-slate-800 px-1.5 py-0.2 text-[10px] text-slate-400 font-mono">
                 {unitCount} units

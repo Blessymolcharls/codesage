@@ -4,10 +4,10 @@
   "display_path": "https://github.com/reduxjs/redux-thunk",
   "repo_path": "C:\\Users\\bless\\GIT\\codesage\\data\\workspaces\\gh-reduxjs-redux-thunk\\source",
   "created_at": "2026-11-15T16:47:30Z",
-  "indexed_at": "2026-11-15T16:47:36Z",
+  "indexed_at": "2026-11-15T17:17:14Z",
   "status": "ready",
-  "unit_count": 13,
-  "file_count": 31,
+  "unit_count": 20,
+  "file_count": 6,
   "languages": [
     "javascript",
     "typescript"

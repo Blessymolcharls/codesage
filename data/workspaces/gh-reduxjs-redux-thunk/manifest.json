@@ -1,38 +1,63 @@
 {
   "schema_version": "1.0.0",
-  "generated_at": "2026-11-15T16:47:36.388204+00:00",
-  "repository_label": ".candidate_source_tmp",
+  "generated_at": "2026-11-15T17:17:14.095027+00:00",
+  "repository_label": "source",
   "counts": {
     "total_files_discovered": 28,
     "total_files_indexed": 6,
     "total_files_skipped": 22,
-    "total_units_extracted": 13,
+    "total_units_extracted": 20,
     "by_language": {
       "javascript": 1,
-      "typescript": 12
+      "typescript": 19
     },
     "by_unit_type": {
-      "line_chunk": 13
+      "function": 12,
+      "interface": 1,
+      "line_chunk": 4,
+      "type": 3
     },
     "by_extraction_method": {
-      "line_chunk": 13
+      "line_chunk": 4,
+      "tree_sitter": 16
     },
     "by_parser_status": {
-      "fallback": 13
+      "fallback": 4,
+      "success": 16
     }
   },
   "skipped_files_by_reason": {
-    "extension_not_supported": 20,
+    "extension_not_supported": 19,
+    "file_too_large": 1,
     "ignored_directory": 1,
     "lockfile_or_generated": 1
   },
   "parser_failures": [],
   "configuration": {
     "supported_extensions": [
+      ".c",
+      ".cc",
+      ".cjs",
+      ".cpp",
+      ".cs",
+      ".cxx",
       ".dart",
+      ".go",
+      ".h",
+      ".hpp",
+      ".java",
       ".js",
       ".jsx",
+      ".kt",
+      ".kts",
+      ".mjs",
+      ".php",
       ".py",
+      ".pyw",
+      ".rb",
+      ".rs",
+      ".scala",
+      ".swift",
       ".ts",
       ".tsx"
     ],

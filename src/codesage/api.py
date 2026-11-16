@@ -613,21 +613,31 @@ def delete_workspace_endpoint(workspace_id: str) -> Dict[str, Any]:
 # ==============================================================================
 
 @app.get("/api/health", summary="System Health & Index Status")
-def get_health() -> Dict[str, Any]:
+def get_health(workspace_id: str = Query(default="default")) -> Dict[str, Any]:
     """Return health status, index counts, graph nodes, and loaded models."""
-    default_ws = state.get_container("default")
+    target_id = workspace_id.strip() if workspace_id else "default"
+    try:
+        active_ws = state.get_container(target_id)
+        ws_info = state.workspace_manager.get_workspace(target_id)
+        ws_name = ws_info.metadata.name
+        ws_id = ws_info.id
+    except Exception:
+        active_ws = state.get_container("default")
+        ws_name = "CodeSage Baseline"
+        ws_id = "default"
+
     workspaces = state.workspace_manager.list_workspaces()
     return {
         "status": "online",
-        "workspace": "DocuCharm",
-        "active_workspace": "default",
+        "workspace": ws_name,
+        "active_workspace": ws_id,
         "workspaces": [ws.to_dict(mask_absolute_path=True) for ws in workspaces],
-        "indexed_units": len(default_ws.code_units),
-        "graph_nodes": len(default_ws.graph.nodes) if default_ws.graph else 0,
-        "graph_edges": len(default_ws.graph.edges) if default_ws.graph else 0,
-        "graph_unresolved_refs": len(default_ws.graph.unresolved_references) if default_ws.graph else 0,
-        "models_loaded": default_ws.models_loaded,
-        "index_file": str(INDEX_PATH.name),
+        "indexed_units": len(active_ws.code_units),
+        "graph_nodes": len(active_ws.graph.nodes) if active_ws.graph else 0,
+        "graph_edges": len(active_ws.graph.edges) if active_ws.graph else 0,
+        "graph_unresolved_refs": len(active_ws.graph.unresolved_references) if active_ws.graph else 0,
+        "models_loaded": active_ws.models_loaded,
+        "index_file": str(INDEX_PATH.name) if ws_id == "default" else "code_units.jsonl",
     }
 
 
@@ -963,17 +973,38 @@ def compare_search(request: CompareRequest) -> CompareResponse:
 
 
 @app.get("/api/evaluations", summary="Empirical Benchmark & Study Metrics")
-def get_evaluations() -> Dict[str, Any]:
+def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, Any]:
     """Serve verified, recorded empirical evaluation reports.
     
-    Reads directly from persisted evaluation files. Does not generate fictional data.
+    Reads directly from persisted evaluation files. Supports canonical baseline ('default')
+    as well as workspace-specific evaluation artifacts where available.
     """
-    out: Dict[str, Any] = {}
+    out: Dict[str, Any] = {"workspace_id": workspace_id}
+
+    target_id = workspace_id.strip() if workspace_id else "default"
+    if target_id in ("default", "docucharm"):
+        bench_path = BENCHMARK_JSON_PATH
+        study_path = STUDY_JSON_PATH
+        graph_path = GRAPH_RERANK_JSON_PATH
+        hybrid_path = HYBRID_JSON_PATH
+    else:
+        try:
+            ws = state.workspace_manager.get_workspace(target_id)
+            exp_dir = ws.workspace_dir / "experiments"
+            bench_path = exp_dir / "benchmark_comparison.json"
+            study_path = exp_dir / "study_results.json"
+            graph_path = exp_dir / "graph_reranking_results.json"
+            hybrid_path = exp_dir / "hybrid_fusion_results.json"
+        except Exception:
+            bench_path = BENCHMARK_JSON_PATH
+            study_path = STUDY_JSON_PATH
+            graph_path = GRAPH_RERANK_JSON_PATH
+            hybrid_path = HYBRID_JSON_PATH
 
     # 1. 3-Way Benchmark
-    if BENCHMARK_JSON_PATH.exists():
+    if bench_path.exists():
         try:
-            with open(BENCHMARK_JSON_PATH, "r", encoding="utf-8") as f:
+            with open(bench_path, "r", encoding="utf-8") as f:
                 out["benchmark_comparison"] = json.load(f)
         except Exception:
             out["benchmark_comparison"] = None
@@ -981,9 +1012,9 @@ def get_evaluations() -> Dict[str, Any]:
         out["benchmark_comparison"] = None
 
     # 2. Milestone 5 Research Study (Ablations, Bootstrap CIs, Splits)
-    if STUDY_JSON_PATH.exists():
+    if study_path.exists():
         try:
-            with open(STUDY_JSON_PATH, "r", encoding="utf-8") as f:
+            with open(study_path, "r", encoding="utf-8") as f:
                 out["study_results"] = json.load(f)
         except Exception:
             out["study_results"] = None
@@ -991,9 +1022,9 @@ def get_evaluations() -> Dict[str, Any]:
         out["study_results"] = None
 
     # 3. Graph Reranking Experiment Results
-    if GRAPH_RERANK_JSON_PATH.exists():
+    if graph_path.exists():
         try:
-            with open(GRAPH_RERANK_JSON_PATH, "r", encoding="utf-8") as f:
+            with open(graph_path, "r", encoding="utf-8") as f:
                 out["graph_reranking_results"] = json.load(f)
         except Exception:
             out["graph_reranking_results"] = None
@@ -1001,9 +1032,9 @@ def get_evaluations() -> Dict[str, Any]:
         out["graph_reranking_results"] = None
 
     # 4. Hybrid Reciprocal Rank Fusion Results
-    if HYBRID_JSON_PATH.exists():
+    if hybrid_path.exists():
         try:
-            with open(HYBRID_JSON_PATH, "r", encoding="utf-8") as f:
+            with open(hybrid_path, "r", encoding="utf-8") as f:
                 out["hybrid_fusion_results"] = json.load(f)
         except Exception:
             out["hybrid_fusion_results"] = None

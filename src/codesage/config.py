@@ -6,12 +6,33 @@ from typing import Optional, Set
 
 
 DEFAULT_SOURCE_EXTENSIONS: Set[str] = {
-    ".dart",
+    # Core AST-supported languages
+    ".py",
+    ".pyw",
     ".js",
     ".jsx",
+    ".mjs",
+    ".cjs",
     ".ts",
     ".tsx",
-    ".py",
+    ".dart",
+    ".java",
+    # Additional common languages (fallback/chunk indexing supported)
+    ".go",
+    ".rs",
+    ".c",
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".h",
+    ".hpp",
+    ".cs",
+    ".rb",
+    ".php",
+    ".swift",
+    ".kt",
+    ".kts",
+    ".scala",
 }
 
 # Directories that should never be searched for application source units

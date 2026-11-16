@@ -76,12 +76,6 @@ def resolve_repo_path(raw_path: str) -> Path:
     if not path.is_dir():
         raise NotADirectoryError(f"Specified repository root is not a directory: {path}")
 
-    # If the user passes '..' from codesage workspace, and '..' contains DocuCharm,
-    # target DocuCharm if '..' is the parent folder containing multiple repos
-    docucharm_sub = path / "DocuCharm"
-    if docucharm_sub.is_dir() and (docucharm_sub / "frontend").is_dir() and not (path / "frontend").is_dir():
-        return docucharm_sub
-
     return path
 
 
