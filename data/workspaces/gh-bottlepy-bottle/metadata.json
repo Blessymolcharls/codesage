@@ -1,0 +1,22 @@
+{
+  "id": "gh-bottlepy-bottle",
+  "name": "bottlepy/bottle",
+  "display_path": "https://github.com/bottlepy/bottle",
+  "repo_path": "C:\\Users\\bless\\GIT\\codesage\\data\\workspaces\\gh-bottlepy-bottle\\source",
+  "created_at": "2026-11-15T16:49:35Z",
+  "indexed_at": "2026-11-15T16:49:49Z",
+  "status": "ready",
+  "unit_count": 1052,
+  "file_count": 220,
+  "languages": [
+    "python"
+  ],
+  "last_error": null,
+  "source_fingerprint": null,
+  "is_canonical": false,
+  "source_type": "github",
+  "github_url": "https://github.com/bottlepy/bottle",
+  "github_owner": "bottlepy",
+  "github_repo": "bottle",
+  "commit_sha": "aba0c1a7ee59ed851db001d100b6a792b54a94a3"
+}

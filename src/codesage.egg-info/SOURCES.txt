@@ -7,6 +7,7 @@ src/codesage/code_semantic.py
 src/codesage/config.py
 src/codesage/evaluation.py
 src/codesage/extractors.py
+src/codesage/github.py
 src/codesage/graph.py
 src/codesage/graph_reranker.py
 src/codesage/hybrid.py
@@ -15,15 +16,21 @@ src/codesage/retrieval.py
 src/codesage/scanner.py
 src/codesage/semantic.py
 src/codesage/tokenization.py
+src/codesage/workspace.py
 src/codesage.egg-info/PKG-INFO
 src/codesage.egg-info/SOURCES.txt
 src/codesage.egg-info/dependency_links.txt
 src/codesage.egg-info/requires.txt
 src/codesage.egg-info/top_level.txt
 tests/test_api.py
+tests/test_cli_multi_repo.py
 tests/test_code_semantic.py
 tests/test_evaluation.py
 tests/test_extractors.py
+tests/test_github_api.py
+tests/test_github_fetch.py
+tests/test_github_url.py
+tests/test_github_workspace.py
 tests/test_graph.py
 tests/test_hybrid.py
 tests/test_retrieval.py
@@ -31,3 +38,4 @@ tests/test_robustness.py
 tests/test_scanner.py
 tests/test_semantic.py
 tests/test_study.py
+tests/test_workspace.py

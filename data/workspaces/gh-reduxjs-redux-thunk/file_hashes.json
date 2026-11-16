@@ -1,0 +1,8 @@
+{
+  ".babelrc.js": "d8253d9acc90e2fb551d7f32a27df353419b4cb85c7746373311b2a8f9954d01",
+  "src/index.ts": "366840465d122f9943f5c5cca3815ca5cacfc0a238ca9ef29a393c0c931e1737",
+  "src/types.ts": "8264ce2c2411f651ca613b871fd6cf67dd5f8dc86b61ca61fe54587b68cde7a6",
+  "test/index.test.ts": "f1c90c1b0b9d8d099a790cae92a160b366505fa1ce2326c54967d8fe25c9491f",
+  "tsup.config.ts": "02d30e152159f7f3033fc104ff18d39ff552c8bcdf4183c217a2754806b18ddd",
+  "typescript_test/index.test-d.ts": "d3026bca3ff6d68f4df47c750677c57db1a666f5ebd9119ac4e98a27ee50482f"
+}

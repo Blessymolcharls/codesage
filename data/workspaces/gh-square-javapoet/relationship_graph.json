@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "counts": {
+    "total_nodes": 0,
+    "total_edges": 0,
+    "total_unresolved": 0,
+    "edges_by_relationship": {},
+    "unresolved_by_type": {}
+  },
+  "nodes": [],
+  "edges": [],
+  "unresolved_references": []
+}

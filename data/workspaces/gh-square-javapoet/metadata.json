@@ -1,0 +1,20 @@
+{
+  "id": "gh-square-javapoet",
+  "name": "square/javapoet",
+  "display_path": "https://github.com/square/javapoet",
+  "repo_path": "C:\\Users\\bless\\GIT\\codesage\\data\\workspaces\\gh-square-javapoet\\source",
+  "created_at": "2026-11-15T16:47:25Z",
+  "indexed_at": "2026-11-15T16:47:29Z",
+  "status": "ready",
+  "unit_count": 0,
+  "file_count": 50,
+  "languages": [],
+  "last_error": null,
+  "source_fingerprint": null,
+  "is_canonical": false,
+  "source_type": "github",
+  "github_url": "https://github.com/square/javapoet",
+  "github_owner": "square",
+  "github_repo": "javapoet",
+  "commit_sha": "b9017a9503b76e11b4ad4c1a9f050e2d29112cb0"
+}

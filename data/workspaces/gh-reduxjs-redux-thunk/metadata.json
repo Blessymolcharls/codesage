@@ -1,0 +1,23 @@
+{
+  "id": "gh-reduxjs-redux-thunk",
+  "name": "reduxjs/redux-thunk",
+  "display_path": "https://github.com/reduxjs/redux-thunk",
+  "repo_path": "C:\\Users\\bless\\GIT\\codesage\\data\\workspaces\\gh-reduxjs-redux-thunk\\source",
+  "created_at": "2026-11-15T16:47:30Z",
+  "indexed_at": "2026-11-15T16:47:36Z",
+  "status": "ready",
+  "unit_count": 13,
+  "file_count": 31,
+  "languages": [
+    "javascript",
+    "typescript"
+  ],
+  "last_error": null,
+  "source_fingerprint": null,
+  "is_canonical": false,
+  "source_type": "github",
+  "github_url": "https://github.com/reduxjs/redux-thunk",
+  "github_owner": "reduxjs",
+  "github_repo": "redux-thunk",
+  "commit_sha": "184205d49f707c6f203269e0d39ad85824801816"
+}

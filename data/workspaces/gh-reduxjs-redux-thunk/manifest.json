@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-11-15T16:47:36.388204+00:00",
+  "repository_label": ".candidate_source_tmp",
+  "counts": {
+    "total_files_discovered": 28,
+    "total_files_indexed": 6,
+    "total_files_skipped": 22,
+    "total_units_extracted": 13,
+    "by_language": {
+      "javascript": 1,
+      "typescript": 12
+    },
+    "by_unit_type": {
+      "line_chunk": 13
+    },
+    "by_extraction_method": {
+      "line_chunk": 13
+    },
+    "by_parser_status": {
+      "fallback": 13
+    }
+  },
+  "skipped_files_by_reason": {
+    "extension_not_supported": 20,
+    "ignored_directory": 1,
+    "lockfile_or_generated": 1
+  },
+  "parser_failures": [],
+  "configuration": {
+    "supported_extensions": [
+      ".dart",
+      ".js",
+      ".jsx",
+      ".py",
+      ".ts",
+      ".tsx"
+    ],
+    "max_files": 100,
+    "max_file_size_bytes": 524288,
+    "max_unit_lines": 250,
+    "dry_run": false
+  }
+}

@@ -1,0 +1,861 @@
+{
+  "version": "1.0.0",
+  "counts": {
+    "total_nodes": 19,
+    "total_edges": 13,
+    "total_unresolved": 80,
+    "edges_by_relationship": {
+      "DEFINES": 13
+    },
+    "unresolved_by_type": {
+      "unindexed_symbol": 80
+    }
+  },
+  "nodes": [
+    {
+      "id": "file:.babelrc.js",
+      "node_type": "file",
+      "name": ".babelrc.js",
+      "path": ".babelrc.js",
+      "language": "javascript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "file:src/index.ts",
+      "node_type": "file",
+      "name": "index.ts",
+      "path": "src/index.ts",
+      "language": "typescript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "file:src/types.ts",
+      "node_type": "file",
+      "name": "types.ts",
+      "path": "src/types.ts",
+      "language": "typescript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "file:test/index.test.ts",
+      "node_type": "file",
+      "name": "index.test.ts",
+      "path": "test/index.test.ts",
+      "language": "typescript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "file:tsup.config.ts",
+      "node_type": "file",
+      "name": "tsup.config.ts",
+      "path": "tsup.config.ts",
+      "language": "typescript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "file:typescript_test/index.test-d.ts",
+      "node_type": "file",
+      "name": "index.test-d.ts",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": null,
+      "start_line": null,
+      "end_line": null
+    },
+    {
+      "id": "unit:.babelrc.js:line_chunk:anon:1_19",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": ".babelrc.js",
+      "language": "javascript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 19
+    },
+    {
+      "id": "unit:src/index.ts:line_chunk:anon:1_42",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "src/index.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 42
+    },
+    {
+      "id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "src/types.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 50
+    },
+    {
+      "id": "unit:src/types.ts:line_chunk:anon:51_91",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "src/types.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 51,
+      "end_line": 91
+    },
+    {
+      "id": "unit:test/index.test.ts:line_chunk:anon:101_101",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "test/index.test.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 101,
+      "end_line": 101
+    },
+    {
+      "id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "test/index.test.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 50
+    },
+    {
+      "id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "test/index.test.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 51,
+      "end_line": 100
+    },
+    {
+      "id": "unit:tsup.config.ts:line_chunk:anon:1_37",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "tsup.config.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 37
+    },
+    {
+      "id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 101,
+      "end_line": 150
+    },
+    {
+      "id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 151,
+      "end_line": 200
+    },
+    {
+      "id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 1,
+      "end_line": 50
+    },
+    {
+      "id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:201_202",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 201,
+      "end_line": 202
+    },
+    {
+      "id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "node_type": "code_unit",
+      "name": "anon",
+      "path": "typescript_test/index.test-d.ts",
+      "language": "typescript",
+      "unit_type": "line_chunk",
+      "start_line": 51,
+      "end_line": 100
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:.babelrc.js",
+      "target": "unit:.babelrc.js:line_chunk:anon:1_19",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:src/index.ts",
+      "target": "unit:src/index.ts:line_chunk:anon:1_42",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:src/types.ts",
+      "target": "unit:src/types.ts:line_chunk:anon:1_50",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:src/types.ts",
+      "target": "unit:src/types.ts:line_chunk:anon:51_91",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:test/index.test.ts",
+      "target": "unit:test/index.test.ts:line_chunk:anon:101_101",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:test/index.test.ts",
+      "target": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:test/index.test.ts",
+      "target": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:tsup.config.ts",
+      "target": "unit:tsup.config.ts:line_chunk:anon:1_37",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:typescript_test/index.test-d.ts",
+      "target": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:typescript_test/index.test-d.ts",
+      "target": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:typescript_test/index.test-d.ts",
+      "target": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:typescript_test/index.test-d.ts",
+      "target": "unit:typescript_test/index.test-d.ts:line_chunk:anon:201_202",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    },
+    {
+      "source": "file:typescript_test/index.test-d.ts",
+      "target": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "relationship": "DEFINES",
+      "confidence": 1.0,
+      "metadata": {}
+    }
+  ],
+  "unresolved_references": [
+    {
+      "caller_id": "unit:.babelrc.js:line_chunk:anon:1_19",
+      "symbol_name": "filter",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/index.ts:line_chunk:anon:1_42",
+      "symbol_name": "action",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/index.ts:line_chunk:anon:1_42",
+      "symbol_name": "createThunkMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/index.ts:line_chunk:anon:1_42",
+      "symbol_name": "next",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "The",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "action",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "dispatch",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "inference",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "overloads",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "standard",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:1_50",
+      "symbol_name": "thunks",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:51_91",
+      "symbol_name": "The",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:51_91",
+      "symbol_name": "bindActionCreators",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:51_91",
+      "symbol_name": "extends",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:src/types.ts:line_chunk:anon:51_91",
+      "symbol_name": "withExtraArgument",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "actionHandler",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "describe",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "expect",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "it",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "nextHandler",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "thunkMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "toBe",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:1_50",
+      "symbol_name": "toBeInstanceOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "actionHandler",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "describe",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "expect",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "it",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "nextHandler",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "thunkMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "toBe",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:test/index.test.ts:line_chunk:anon:51_100",
+      "symbol_name": "withExtraArgument",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:tsup.config.ts:line_chunk:anon:1_37",
+      "symbol_name": "defineConfig",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "applyMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "asyncThunk",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "dispatch",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "expectTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "test",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "toBeCallableWith",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "toBeString",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:101_150",
+      "symbol_name": "withExtraArgument",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "anotherThunkAction",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "applyMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "async",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "asyncThunk",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "bindActionCreators",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "createStore",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "dispatch",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "expectTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "log",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "promiseThunkAction",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "standardAction",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "test",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "then",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "toBeBoolean",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "toBeCallableWith",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "toBeString",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:151_200",
+      "symbol_name": "toHaveProperty",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "anotherThunkAction",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "applyMiddleware",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "createStore",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "describe",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "dispatch",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "expectTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "fakeReducer",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "parameter",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "test",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "toBeCallableWith",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:1_50",
+      "symbol_name": "toMatchTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "anotherThunkAction",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "createStore",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "dispatch",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "dispatchWrap",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "expectTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "getState",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "parameter",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "test",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "thunk",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "toBeCallableWith",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "toHaveProperty",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    },
+    {
+      "caller_id": "unit:typescript_test/index.test-d.ts:line_chunk:anon:51_100",
+      "symbol_name": "toMatchTypeOf",
+      "call_type": "unindexed_symbol",
+      "line": null,
+      "reason": "Unresolved external invocation or dynamic member dispatch"
+    }
+  ]
+}
