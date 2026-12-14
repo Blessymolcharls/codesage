@@ -33,7 +33,7 @@ def test_prepare_semantic_document():
     assert len(doc.split("File: backend/controllers/pdfController.js\n")[1]) <= 50
 
 
-def test_empty_inputs(tmp_path: Path):
+def test_empty_inputs(tmp_path: Path, mock_semantic_model):
     """Empty queries, whitespace queries, or empty indexes safely return empty results."""
     retriever = SemanticRetriever(cache_dir=tmp_path)
     assert retriever.search("query") == []
@@ -56,7 +56,7 @@ def test_empty_inputs(tmp_path: Path):
     assert retriever.search("\t\n") == []
 
 
-def test_stable_mappings_and_vector_dimensions(tmp_path: Path):
+def test_stable_mappings_and_vector_dimensions(tmp_path: Path, mock_semantic_model):
     """Verify vectors have correct 384 dimensions and stably map to unit IDs."""
     units = [
         {
@@ -92,7 +92,7 @@ def test_stable_mappings_and_vector_dimensions(tmp_path: Path):
         assert pytest.approx(norm, 0.001) == 1.0
 
 
-def test_embedding_cache_creation_and_hit(tmp_path: Path):
+def test_embedding_cache_creation_and_hit(tmp_path: Path, mock_semantic_model):
     """Verify embedding cache file is written and successfully re-loaded on subsequent runs."""
     units = [
         {
@@ -124,7 +124,7 @@ def test_embedding_cache_creation_and_hit(tmp_path: Path):
     assert np.allclose(retriever1.embeddings, retriever2.embeddings)
 
 
-def test_cache_invalidation_on_content_change(tmp_path: Path):
+def test_cache_invalidation_on_content_change(tmp_path: Path, mock_semantic_model):
     """Changing code unit content SHA triggers cache invalidation."""
     units1 = [
         {
@@ -156,7 +156,7 @@ def test_cache_invalidation_on_content_change(tmp_path: Path):
     assert cache_file_1 in cache_files
 
 
-def test_deterministic_ranking(tmp_path: Path):
+def test_deterministic_ranking(tmp_path: Path, mock_semantic_model):
     """Ranking is deterministic across repeated searches."""
     units = [
         {
@@ -209,7 +209,7 @@ def test_model_loading_error(tmp_path: Path):
         ])
 
 
-def test_metric_compatibility(tmp_path: Path):
+def test_metric_compatibility(tmp_path: Path, mock_semantic_model):
     """Verify SemanticRetriever is completely compatible with evaluate_dataset harness."""
     units = [
         {
@@ -240,3 +240,95 @@ def test_metric_compatibility(tmp_path: Path):
     assert aggregate.mrr == 1.0
     assert len(query_results) == 1
     assert query_results[0].recall_at_1 == 1.0
+
+
+def test_offline_encoder_single_and_batch_contract(fake_semantic_encoder):
+    """Verify deterministic encoder double supports both single-string and batch inputs."""
+    single = fake_semantic_encoder.encode("merge multiple PDF files")
+    batch = fake_semantic_encoder.encode(["merge multiple PDF files", ""])
+    empty_batch = fake_semantic_encoder.encode([])
+
+    assert single.dtype == np.float32
+    assert single.shape == (DEFAULT_EMBEDDING_DIM,)
+    assert pytest.approx(float(np.linalg.norm(single)), 0.001) == 1.0
+
+    assert batch.dtype == np.float32
+    assert batch.shape == (2, DEFAULT_EMBEDDING_DIM)
+    assert np.allclose(batch[0], single)
+    assert pytest.approx(float(np.linalg.norm(batch[1])), 0.001) == 1.0
+    assert empty_batch.shape == (0, DEFAULT_EMBEDDING_DIM)
+
+
+@pytest.mark.model_integration
+def test_real_semantic_model_loading_dimensions_and_normalization(tmp_path: Path):
+    """Real-model integration test: load all-MiniLM-L6-v2 and check 384-d L2-normalized vectors."""
+    units = [
+        {
+            "unit_id": "u_merge",
+            "rel_path": "pdf.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "mergePdfs",
+            "source_code": "function mergePdfs(files) { return combinePdfBuffers(files); }",
+            "content_sha256": "real_sem_1",
+        },
+        {
+            "unit_id": "u_cleanup",
+            "rel_path": "tmp.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "deleteTempFiles",
+            "source_code": "function deleteTempFiles(dir) { return unlinkStaleUploads(dir); }",
+            "content_sha256": "real_sem_2",
+        },
+    ]
+
+    retriever = SemanticRetriever(cache_dir=tmp_path)
+    retriever.fit(units)
+
+    assert retriever.embeddings is not None
+    assert retriever.embeddings.dtype == np.float32
+    assert retriever.embeddings.shape == (2, DEFAULT_EMBEDDING_DIM)
+    for vec in retriever.embeddings:
+        assert pytest.approx(float(np.linalg.norm(vec)), 0.001) == 1.0
+    assert not np.allclose(retriever.embeddings[0], retriever.embeddings[1])
+
+
+@pytest.mark.model_integration
+def test_real_semantic_model_retrieval_and_evaluation(tmp_path: Path):
+    """Real-model integration test: verify semantic ranking and evaluation with actual model weights."""
+    units = [
+        {
+            "unit_id": "u_merge",
+            "rel_path": "pdf.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "mergePdfs",
+            "source_code": "async function mergePdfs(inputs) { /* combine multiple PDF documents into one */ }",
+            "content_sha256": "real_eval_1",
+        },
+        {
+            "unit_id": "u_cleanup",
+            "rel_path": "tmp.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "removeExpiredCache",
+            "source_code": "function removeExpiredCache(path) { /* purge stale disk files */ }",
+            "content_sha256": "real_eval_2",
+        },
+    ]
+    retriever = SemanticRetriever(cache_dir=tmp_path)
+    retriever.fit(units)
+
+    queries = [
+        EvaluationQuery(
+            query_id="real_sem_q1",
+            query="join separate portable documents into a single output",
+            relevant_unit_ids=["u_merge"],
+            task_category="pdf_processing",
+        )
+    ]
+    _, aggregate = evaluate_dataset(retriever, queries, top_k=2)
+    assert aggregate.evaluated_queries == 1
+    assert aggregate.mean_recall_at_1 == 1.0
+    assert aggregate.mrr == 1.0

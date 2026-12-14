@@ -3,9 +3,11 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 # Add 'src' to python path
 project_root = Path(__file__).resolve().parent.parent
@@ -28,10 +30,16 @@ def parse_args() -> argparse.Namespace:
         help="Target workspace ID (reads units and repo root from workspace, writes graph to workspace directory)",
     )
     parser.add_argument(
+        "--data-dir",
+        type=str,
+        default=None,
+        help="Root CodeSage data directory containing workspaces and artifacts (overrides CODESAGE_DATA_DIR)",
+    )
+    parser.add_argument(
         "--index",
         type=str,
-        default=str(project_root / "data" / "code_units.jsonl"),
-        help="Path to code_units.jsonl index (default: 'data/code_units.jsonl')",
+        default=None,
+        help="Path to code_units.jsonl index (default: '<data-dir>/code_units.jsonl')",
     )
     parser.add_argument(
         "--repo-root",
@@ -42,19 +50,43 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=str,
-        default=str(project_root / "data" / "relationship_graph.json"),
-        help="Output path for relationship graph JSON (default: 'data/relationship_graph.json')",
+        default=None,
+        help="Output path for relationship graph JSON (default: '<data-dir>/relationship_graph.json')",
     )
     return parser.parse_args()
+
+
+def resolve_data_dir(raw_data_dir: Optional[str]) -> Path:
+    """Resolve CodeSage data directory with precedence: CLI flag > CODESAGE_DATA_DIR > repo data/."""
+    if raw_data_dir is not None:
+        candidate = raw_data_dir.strip()
+        if not candidate:
+            raise ValueError("--data-dir cannot be empty.")
+    else:
+        env_dir = os.environ.get("CODESAGE_DATA_DIR", "").strip()
+        candidate = env_dir if env_dir else str(project_root / "data")
+
+    resolved = Path(candidate).resolve()
+    if resolved == Path(resolved.anchor):
+        raise PermissionError(f"Refusing to use filesystem root as data directory: {resolved}")
+    if resolved.exists() and not resolved.is_dir():
+        raise NotADirectoryError(f"Specified data directory is not a directory: {resolved}")
+    return resolved
 
 
 def main() -> None:
     args = parse_args()
 
+    try:
+        data_dir = resolve_data_dir(args.data_dir)
+    except Exception as e:
+        print(f"Invalid data directory: {e}", file=sys.stderr)
+        sys.exit(1)
+
     if args.workspace:
         from codesage.workspace import WorkspaceError, WorkspaceManager
 
-        manager = WorkspaceManager(project_root / "data")
+        manager = WorkspaceManager(data_dir)
         try:
             ws = manager.get_workspace(args.workspace.strip())
             if ws.metadata.is_canonical:
@@ -68,8 +100,8 @@ def main() -> None:
             print(f"Error resolving workspace '{args.workspace}': {e}", file=sys.stderr)
             sys.exit(1)
     else:
-        index_path = Path(args.index)
-        output_path = Path(args.output)
+        index_path = Path(args.index) if args.index is not None else (data_dir / "code_units.jsonl")
+        output_path = Path(args.output) if args.output is not None else (data_dir / "relationship_graph.json")
         repo_root = Path(args.repo_root) if args.repo_root else None
 
     if not index_path.exists():

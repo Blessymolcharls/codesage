@@ -2,8 +2,10 @@
 """CLI entry point for CodeSage repository scanning and code-unit extraction."""
 
 import argparse
+import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 # Ensure 'src' is in Python module search path
 project_root = Path(__file__).resolve().parent.parent
@@ -28,8 +30,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=str,
-        default=str(project_root / "data"),
-        help="Path to directory for output artifacts (default: 'codesage/data')",
+        default=None,
+        help="Path to directory for output artifacts (default: resolved --data-dir or 'codesage/data')",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=str,
+        default=None,
+        help="Root CodeSage data directory containing workspaces and artifacts (overrides CODESAGE_DATA_DIR)",
     )
     parser.add_argument(
         "--max-files",
@@ -79,10 +87,27 @@ def resolve_repo_path(raw_path: str) -> Path:
     return path
 
 
+def resolve_data_dir(raw_data_dir: Optional[str]) -> Path:
+    """Resolve CodeSage data directory with precedence: CLI flag > CODESAGE_DATA_DIR > repo data/."""
+    if raw_data_dir is not None:
+        candidate = raw_data_dir.strip()
+        if not candidate:
+            raise ValueError("--data-dir cannot be empty.")
+    else:
+        env_dir = os.environ.get("CODESAGE_DATA_DIR", "").strip()
+        candidate = env_dir if env_dir else str(project_root / "data")
+
+    resolved = Path(candidate).resolve()
+    if resolved == Path(resolved.anchor):
+        raise PermissionError(f"Refusing to use filesystem root as data directory: {resolved}")
+    if resolved.exists() and not resolved.is_dir():
+        raise NotADirectoryError(f"Specified data directory is not a directory: {resolved}")
+    return resolved
+
+
 def resolve_output_path(raw_output: str) -> Path:
     """Resolve and validate output path safety."""
     out_path = Path(raw_output).resolve()
-    default_data = (project_root / "data").resolve()
 
     # Prevent writing to root of filesystem
     if out_path == Path(out_path.anchor):
@@ -95,10 +120,16 @@ def resolve_output_path(raw_output: str) -> Path:
 def main() -> int:
     args = parse_args()
 
+    try:
+        data_dir = resolve_data_dir(args.data_dir)
+    except Exception as e:
+        print(f"Invalid data directory: {e}", file=sys.stderr)
+        return 1
+
     if args.workspace:
         from codesage.workspace import WorkspaceError, WorkspaceManager, WorkspaceNotFoundError
 
-        manager = WorkspaceManager(project_root / "data")
+        manager = WorkspaceManager(data_dir)
         ws_id = args.workspace.strip()
 
         # Check if workspace exists, otherwise register it if repo_root is provided and valid
@@ -168,7 +199,8 @@ def main() -> int:
 
     try:
         repo_root = resolve_repo_path(args.repo_root)
-        output_dir = resolve_output_path(args.output_dir)
+        output_target = args.output_dir if args.output_dir is not None else str(data_dir)
+        output_dir = resolve_output_path(output_target)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

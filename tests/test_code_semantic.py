@@ -34,7 +34,7 @@ def test_prepare_code_search_document():
     assert len(code_part) <= 60
 
 
-def test_empty_inputs_code_transformer(tmp_path: Path):
+def test_empty_inputs_code_transformer(tmp_path: Path, mock_code_model):
     """Empty queries, whitespace queries, or empty indexes safely return empty results."""
     retriever = CodeTransformerRetriever(cache_dir=tmp_path)
     assert retriever.search("query") == []
@@ -57,7 +57,7 @@ def test_empty_inputs_code_transformer(tmp_path: Path):
     assert retriever.search("\t\n") == []
 
 
-def test_stable_mappings_and_vector_dimensions_code_transformer(tmp_path: Path):
+def test_stable_mappings_and_vector_dimensions_code_transformer(tmp_path: Path, mock_code_model):
     """Verify vectors have 768 dimensions and stably map to unit IDs."""
     units = [
         {
@@ -93,7 +93,7 @@ def test_stable_mappings_and_vector_dimensions_code_transformer(tmp_path: Path):
         assert pytest.approx(norm, 0.001) == 1.0
 
 
-def test_code_transformer_embedding_cache_creation_and_hit(tmp_path: Path):
+def test_code_transformer_embedding_cache_creation_and_hit(tmp_path: Path, mock_code_model):
     """Verify embedding cache file is written and successfully re-loaded on subsequent runs."""
     units = [
         {
@@ -124,7 +124,7 @@ def test_code_transformer_embedding_cache_creation_and_hit(tmp_path: Path):
     assert np.allclose(retriever1.embeddings, retriever2.embeddings)
 
 
-def test_code_transformer_cache_invalidation_on_content_change(tmp_path: Path):
+def test_code_transformer_cache_invalidation_on_content_change(tmp_path: Path, mock_code_model):
     """Changing code unit content SHA triggers cache invalidation."""
     units1 = [
         {
@@ -156,7 +156,7 @@ def test_code_transformer_cache_invalidation_on_content_change(tmp_path: Path):
     assert cache_file_1 in cache_files
 
 
-def test_code_transformer_long_inputs_handling(tmp_path: Path):
+def test_code_transformer_long_inputs_handling(tmp_path: Path, mock_code_model):
     """Verify units with long code (> 512 tokens) are truncated gracefully without error."""
     long_code = "\n".join([f"const var_{i} = calculateSomethingComplex({i});" for i in range(1, 500)])
     units = [
@@ -183,7 +183,7 @@ def test_code_transformer_long_inputs_handling(tmp_path: Path):
     assert results[0].unit_id == "u_long"
 
 
-def test_code_transformer_deterministic_ranking(tmp_path: Path):
+def test_code_transformer_deterministic_ranking(tmp_path: Path, mock_code_model):
     """Ranking is deterministic across repeated searches."""
     units = [
         {
@@ -234,7 +234,7 @@ def test_code_transformer_model_loading_error(tmp_path: Path):
         ])
 
 
-def test_code_transformer_metric_compatibility(tmp_path: Path):
+def test_code_transformer_metric_compatibility(tmp_path: Path, mock_code_model):
     """Verify CodeTransformerRetriever is completely compatible with evaluate_dataset harness."""
     units = [
         {
@@ -265,3 +265,76 @@ def test_code_transformer_metric_compatibility(tmp_path: Path):
     assert aggregate.mrr == 1.0
     assert len(query_results) == 1
     assert query_results[0].recall_at_1 == 1.0
+
+
+@pytest.mark.model_integration
+def test_real_code_model_loading_dimensions_and_normalization(tmp_path: Path):
+    """Real-model integration test: load CodeSearchNet DistilRoBERTa and check 768-d vectors."""
+    units = [
+        {
+            "unit_id": "u_merge",
+            "rel_path": "pdf.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "mergePdfs",
+            "source_code": "function mergePdfs(files) { return combinePdfBuffers(files); }",
+            "content_sha256": "real_code_1",
+        },
+        {
+            "unit_id": "u_split",
+            "rel_path": "split.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "splitPdf",
+            "source_code": "function splitPdf(doc, pageRange) { return extractPages(doc, pageRange); }",
+            "content_sha256": "real_code_2",
+        },
+    ]
+
+    retriever = CodeTransformerRetriever(cache_dir=tmp_path)
+    retriever.fit(units)
+
+    assert retriever.embeddings is not None
+    assert retriever.embeddings.dtype == np.float32
+    assert retriever.embeddings.shape == (2, DEFAULT_CODE_EMBEDDING_DIM)
+    for vec in retriever.embeddings:
+        assert pytest.approx(float(np.linalg.norm(vec)), 0.001) == 1.0
+    assert not np.allclose(retriever.embeddings[0], retriever.embeddings[1])
+
+
+@pytest.mark.model_integration
+def test_real_code_model_tokenizer_truncation_and_retrieval(tmp_path: Path):
+    """Real-model integration test: verify real 512-token truncation and code retrieval behavior."""
+    long_code = "\n".join([f"const item_{i} = computeDocumentChecksum({i});" for i in range(1, 500)])
+    units = [
+        {
+            "unit_id": "u_long_checksum",
+            "rel_path": "checksum.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "computeBatchChecksum",
+            "source_code": long_code,
+            "content_sha256": "real_code_long_1",
+        },
+        {
+            "unit_id": "u_cleanup",
+            "rel_path": "tmp.js",
+            "language": "javascript",
+            "unit_type": "function",
+            "symbol_name": "clearTemporaryDirectory",
+            "source_code": "function clearTemporaryDirectory(p) { return rmSync(p); }",
+            "content_sha256": "real_code_long_2",
+        },
+    ]
+
+    retriever = CodeTransformerRetriever(cache_dir=tmp_path)
+    retriever.fit(units)
+
+    model = retriever._get_model()
+    assert model.max_seq_length == 512
+    assert retriever.embeddings is not None
+    assert retriever.embeddings.shape == (2, DEFAULT_CODE_EMBEDDING_DIM)
+
+    results = retriever.search("compute checksum for document batch", top_k=2)
+    assert len(results) == 2
+    assert results[0].unit_id == "u_long_checksum"
