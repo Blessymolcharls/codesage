@@ -13,6 +13,13 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+coverage.xml
+
+# Python packaging and build outputs
+*.egg-info/
+.eggs/
+/build/
+/dist/
 
 # Node.js & Next.js web application
 web/node_modules/
