@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +65,14 @@ def atomic_write_json(
                 tmp_file.write("\n")
             tmp_file.flush()
 
-        os.replace(tmp_path, target_path)
+        for attempt in range(8):
+            try:
+                os.replace(tmp_path, target_path)
+                break
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.005 * (attempt + 1))
         tmp_path = None
     finally:
         if tmp_path is not None and tmp_path.exists():
@@ -81,8 +89,8 @@ def sanitize_error_message(msg: Any) -> str:
     text = re.sub(r"(https?://)[^/\s:@]+:[^/\s@]+@", r"\1[REDACTED_CREDS]@", text, flags=re.IGNORECASE)
     # Mask Windows UNC paths (\\server\share\...)
     text = re.sub(r"\\\\[^\s\"'<>]+", "[REDACTED_PATH]", text)
-    # Mask Windows drive paths (e.g. C:\... or C:/...), stopping at trailing ': message'
-    text = re.sub(r"[a-zA-Z]:[\\/][^:\s\"'<>]+", "[REDACTED_PATH]", text)
+    # Mask Windows drive paths (e.g. C:\... or C:/...), avoiding 's:/' inside 'https://'
+    text = re.sub(r"(?<![a-zA-Z0-9_])[a-zA-Z]:[\\/][^:\s\"'<>]+", "[REDACTED_PATH]", text)
     # Mask POSIX absolute system/home/temp paths
     text = re.sub(
         r"/(?:Users|home|etc|var|private/var|tmp|root|opt|srv|mnt|media)/[^\s\"'<>]+",

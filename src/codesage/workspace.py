@@ -191,9 +191,10 @@ class WorkspaceManager:
         self.canonical_manifest_path = self.data_dir / "manifest.json"
         self.canonical_cache_dir = self.data_dir / "cache"
 
-        # Concurrency guards: registration lock -> per-workspace lock -> lock-map guard
+        # Concurrency guards: registration lock -> per-workspace lock -> metadata I/O lock -> lock-map guard
         self._registration_lock = threading.RLock()
-        self._workspace_locks: Dict[str, threading.Lock] = {}
+        self._workspace_locks: Dict[str, threading.RLock] = {}
+        self._metadata_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
 
     @staticmethod
@@ -255,13 +256,21 @@ class WorkspaceManager:
             else:
                 shutil.rmtree(backup_src, ignore_errors=True)
 
-    def _get_workspace_lock(self, repo_id: str) -> threading.Lock:
-        """Retrieve or create an isolated threading lock for a specific workspace ID."""
+    def _get_workspace_lock(self, repo_id: str) -> threading.RLock:
+        """Retrieve or create an isolated reentrant threading lock for a specific workspace ID."""
         clean_key = repo_id.strip().lower()
         with self._locks_guard:
             if clean_key not in self._workspace_locks:
-                self._workspace_locks[clean_key] = threading.Lock()
+                self._workspace_locks[clean_key] = threading.RLock()
             return self._workspace_locks[clean_key]
+
+    def _get_metadata_lock(self, repo_id: str) -> threading.Lock:
+        """Retrieve or create a short-lived metadata file I/O lock for a specific workspace ID."""
+        clean_key = repo_id.strip().lower()
+        with self._locks_guard:
+            if clean_key not in self._metadata_locks:
+                self._metadata_locks[clean_key] = threading.Lock()
+            return self._metadata_locks[clean_key]
 
     @staticmethod
     def validate_workspace_id(repo_id: str, allow_canonical: bool = False) -> str:
@@ -364,16 +373,25 @@ class WorkspaceManager:
         canonical = self._get_canonical_workspace()
         workspaces.append(canonical.metadata)
 
-        # 2. Dynamically registered workspaces
+        # 2. Dynamically registered workspaces (synchronized per workspace metadata lock)
         if self.workspaces_dir.exists():
             for child in sorted(self.workspaces_dir.iterdir()):
-                if child.is_dir() and (child / "metadata.json").exists():
-                    try:
-                        with open(child / "metadata.json", "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                            workspaces.append(WorkspaceMetadata.from_dict(data))
-                    except Exception:
-                        continue
+                if child.is_dir():
+                    with self._get_metadata_lock(child.name):
+                        meta_path = child / "metadata.json"
+                        if not meta_path.exists():
+                            continue
+                        try:
+                            with open(meta_path, "r", encoding="utf-8") as f:
+                                data = json.load(f)
+                                workspaces.append(WorkspaceMetadata.from_dict(data))
+                        except Exception as err:
+                            logger.warning(
+                                "Skipping unreadable metadata for workspace '%s': %s",
+                                child.name,
+                                sanitize_error_message(err),
+                            )
+                            continue
 
         return workspaces
 
@@ -388,11 +406,12 @@ class WorkspaceManager:
         self._recover_workspace_staging(ws_dir)
         meta_file = ws_dir / "metadata.json"
 
-        if not ws_dir.exists() or not meta_file.exists():
-            raise WorkspaceNotFoundError(f"Workspace '{repo_id}' not found.")
+        with self._get_metadata_lock(valid_id):
+            if not ws_dir.exists() or not meta_file.exists():
+                raise WorkspaceNotFoundError(f"Workspace '{repo_id}' not found.")
 
-        with open(meta_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
+            with open(meta_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
 
         meta = WorkspaceMetadata.from_dict(data)
         units_path = ws_dir / "code_units.jsonl"
@@ -470,7 +489,8 @@ class WorkspaceManager:
                 )
 
                 meta_file = ws_dir / "metadata.json"
-                atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
+                with self._get_metadata_lock(valid_id):
+                    atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
 
                 return self.get_workspace(valid_id)
 
@@ -567,7 +587,8 @@ class WorkspaceManager:
                 )
 
                 meta_file = ws_dir / "metadata.json"
-                atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
+                with self._get_metadata_lock(valid_id):
+                    atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
 
                 return self.get_workspace(valid_id)
 
@@ -950,13 +971,6 @@ class WorkspaceManager:
                             f"Failed to remove workspace directory '{valid_id}': {sanitize_error_message('; '.join(cleanup_errors) or 'path still exists')}"
                         )
 
-                # Clean up per-workspace lock entry only if not held
-                clean_key = valid_id.strip().lower()
-                with self._locks_guard:
-                    lock_obj = self._workspace_locks.get(clean_key)
-                    if lock_obj is not None and not lock_obj.locked():
-                        self._workspace_locks.pop(clean_key, None)
-
     def _publish_staged_artifacts(self, staging_dir: Path, ws: Workspace) -> None:
         """Atomically validate and publish candidate index artifacts to target workspace directory."""
         ws.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -1311,5 +1325,6 @@ class WorkspaceManager:
         """Persist workspace metadata atomically to disk."""
         if ws.metadata.is_canonical:
             return
-        meta_file = ws.workspace_dir / "metadata.json"
-        atomic_write_json(meta_file, ws.metadata.to_dict(mask_absolute_path=False))
+        with self._get_metadata_lock(ws.id):
+            meta_file = ws.workspace_dir / "metadata.json"
+            atomic_write_json(meta_file, ws.metadata.to_dict(mask_absolute_path=False))

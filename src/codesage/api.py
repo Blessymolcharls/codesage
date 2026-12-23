@@ -894,10 +894,16 @@ def search(request: SearchRequest) -> SearchResponse:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workspace '{request.workspace_id}' not found.",
         )
-    except Exception as e:
+    except WorkspaceError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Error accessing workspace '{request.workspace_id}': {e}",
+            detail=sanitize_error_message(e),
+        )
+    except Exception as e:
+        logger.warning("Unexpected error loading workspace '%s' for search: %s", request.workspace_id, sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error while loading workspace.",
         )
 
     if not container.code_units:
@@ -988,10 +994,16 @@ def compare_search(request: CompareRequest) -> CompareResponse:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workspace '{request.workspace_id}' not found.",
         )
-    except Exception as e:
+    except WorkspaceError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Error accessing workspace '{request.workspace_id}': {e}",
+            detail=sanitize_error_message(e),
+        )
+    except Exception as e:
+        logger.warning("Unexpected error loading workspace '%s' for compare: %s", request.workspace_id, sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error while loading workspace.",
         )
 
     configs = [
