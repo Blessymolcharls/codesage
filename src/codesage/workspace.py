@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -19,6 +20,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from codesage.config import CodeSageConfig
 from codesage.github import (
+    DEFAULT_GITHUB_MAX_FILES,
+    MAX_GITHUB_FILES_LIMIT,
     GitHubRepoIdentity,
     GithubFetchError,
     GithubIngestionError,
@@ -28,10 +31,22 @@ from codesage.github import (
     _safe_remove_dir,
     fetch_github_repository,
     parse_and_validate_github_url,
+    validate_github_max_files,
 )
 from codesage.graph import RepositoryGraph, RepositoryGraphBuilder
 from codesage.indexer import CodeSageIndexer
+from codesage.path_safety import (
+    atomic_write_json,
+    is_link_or_junction,
+    sanitize_error_message,
+)
 from codesage.retrieval import SearchResult, TfidfRetriever, load_code_units_from_jsonl
+
+logger = logging.getLogger("codesage.workspace")
+
+MAX_LOCAL_FILES_LIMIT = 20000
+MAX_FILE_SIZE_KB_LIMIT = 10240
+MAX_UNIT_LINES_LIMIT = 5000
 
 # Regex enforcing safe repository identifiers:
 # - Must start with alphanumeric character [a-zA-Z0-9]
@@ -176,9 +191,34 @@ class WorkspaceManager:
         self.canonical_manifest_path = self.data_dir / "manifest.json"
         self.canonical_cache_dir = self.data_dir / "cache"
 
-        # Concurrency guards: per-workspace threading locks
+        # Concurrency guards: registration lock -> per-workspace lock -> lock-map guard
+        self._registration_lock = threading.RLock()
         self._workspace_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+
+    @staticmethod
+    def _validate_local_limits(
+        max_files: Optional[int],
+        max_file_size_kb: int,
+        max_unit_lines: int,
+    ) -> int:
+        """Validate local indexing resource limits without silent clamping."""
+        if max_files is not None:
+            if isinstance(max_files, bool) or not isinstance(max_files, int):
+                raise WorkspaceError("max_files must be an integer between 1 and 20000.")
+            if max_files < 1 or max_files > MAX_LOCAL_FILES_LIMIT:
+                raise WorkspaceError(
+                    f"max_files must be between 1 and {MAX_LOCAL_FILES_LIMIT}, got {max_files}."
+                )
+        if isinstance(max_file_size_kb, bool) or not isinstance(max_file_size_kb, int) or not (1 <= max_file_size_kb <= MAX_FILE_SIZE_KB_LIMIT):
+            raise WorkspaceError(
+                f"max_file_size_kb must be between 1 and {MAX_FILE_SIZE_KB_LIMIT}, got {max_file_size_kb}."
+            )
+        if isinstance(max_unit_lines, bool) or not isinstance(max_unit_lines, int) or not (1 <= max_unit_lines <= MAX_UNIT_LINES_LIMIT):
+            raise WorkspaceError(
+                f"max_unit_lines must be between 1 and {MAX_UNIT_LINES_LIMIT}, got {max_unit_lines}."
+            )
+        return max_files if max_files is not None else MAX_LOCAL_FILES_LIMIT
 
     @staticmethod
     def _recover_workspace_staging(ws_dir: Path) -> None:
@@ -385,7 +425,9 @@ class WorkspaceManager:
 
         target_path = Path(repo_path).resolve()
         if not target_path.exists() or not target_path.is_dir():
-            raise UnsafePathError(f"Target repository path does not exist or is not a directory: {repo_path}")
+            raise UnsafePathError(
+                f"Target repository path does not exist or is not a directory: {sanitize_error_message(repo_path)}"
+            )
 
         # Protect CodeSage internal data and workspace roots from being registered as codebases
         resolved_data = self.data_dir.resolve()
@@ -397,36 +439,40 @@ class WorkspaceManager:
         ):
             raise UnsafePathError("Target repository path cannot be inside the CodeSage internal data directory.")
 
-        ws_dir = self._resolve_workspace_dir(valid_id)
-        if target_path == ws_dir.resolve():
-            raise UnsafePathError("Target repository path cannot be inside its own workspace directory.")
+        with self._registration_lock:
+            ws_dir = self._resolve_workspace_dir(valid_id)
+            if target_path == ws_dir.resolve():
+                raise UnsafePathError("Target repository path cannot be inside its own workspace directory.")
 
-        ws_dir.mkdir(parents=True, exist_ok=True)
-        (ws_dir / "cache").mkdir(exist_ok=True)
+            with self._get_workspace_lock(valid_id):
+                if (ws_dir / "metadata.json").exists():
+                    raise DuplicateWorkspaceError(f"Workspace '{valid_id}' is already registered.")
 
-        display_name = name.strip() if name and name.strip() else valid_id
-        # Derive relative display path to avoid leaking absolute host paths
-        try:
-            display_path = target_path.relative_to(self.data_dir.parent).as_posix()
-        except ValueError:
-            display_path = target_path.name
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                (ws_dir / "cache").mkdir(exist_ok=True)
 
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        meta = WorkspaceMetadata(
-            id=valid_id,
-            name=display_name,
-            display_path=display_path,
-            repo_path=str(target_path),
-            created_at=now_iso,
-            status="unindexed",
-            is_canonical=False,
-        )
+                display_name = name.strip() if name and name.strip() else valid_id
+                # Derive relative display path to avoid leaking absolute host paths
+                try:
+                    display_path = target_path.relative_to(self.data_dir.parent).as_posix()
+                except ValueError:
+                    display_path = target_path.name
 
-        meta_file = ws_dir / "metadata.json"
-        with open(meta_file, "w", encoding="utf-8") as f:
-            json.dump(meta.to_dict(mask_absolute_path=False), f, indent=2)
+                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                meta = WorkspaceMetadata(
+                    id=valid_id,
+                    name=display_name,
+                    display_path=display_path,
+                    repo_path=str(target_path),
+                    created_at=now_iso,
+                    status="unindexed",
+                    is_canonical=False,
+                )
 
-        return self.get_workspace(valid_id)
+                meta_file = ws_dir / "metadata.json"
+                atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
+
+                return self.get_workspace(valid_id)
 
     def find_workspace_by_github_url(self, canonical_url: str) -> Optional[WorkspaceMetadata]:
         """Find registered workspace matching the canonical GitHub repository URL."""
@@ -459,58 +505,137 @@ class WorkspaceManager:
         """
         identity = parse_and_validate_github_url(url)
 
-        # Duplicate registration guard
-        if not allow_duplicate:
-            existing = self.find_workspace_by_github_url(identity.canonical_url)
-            if existing:
-                raise DuplicateWorkspaceError(
-                    f"Repository '{identity.canonical_url}' is already registered as workspace '{existing.id}'."
+        with self._registration_lock:
+            # Duplicate registration guard
+            if not allow_duplicate:
+                existing = self.find_workspace_by_github_url(identity.canonical_url)
+                if existing:
+                    raise DuplicateWorkspaceError(
+                        f"Repository '{identity.canonical_url}' is already registered as workspace '{existing.id}'."
+                    )
+
+            if workspace_id:
+                valid_id = self.validate_workspace_id(workspace_id)
+                if valid_id.lower() in ("default", "docucharm"):
+                    raise InvalidWorkspaceIdError("The IDs 'default' and 'docucharm' are reserved for the canonical baseline.")
+                ws_dir = self._resolve_workspace_dir(valid_id)
+                if (ws_dir / "metadata.json").exists():
+                    raise DuplicateWorkspaceError(f"Workspace '{valid_id}' is already registered.")
+            else:
+                base_id = self.validate_workspace_id(identity.default_workspace_id)
+                valid_id = base_id
+                # Collision handling: if workspace directory already exists for another repo, append suffix
+                if (self.workspaces_dir / valid_id).exists():
+                    found_slot = False
+                    for i in range(2, 100):
+                        candidate_id = f"{base_id[:58]}-{i}"
+                        if not (self.workspaces_dir / candidate_id).exists():
+                            valid_id = candidate_id
+                            found_slot = True
+                            break
+                    if not found_slot:
+                        raise DuplicateWorkspaceError(f"Unable to allocate unique workspace ID for '{base_id}'.")
+
+            if valid_id.lower() in ("default", "docucharm"):
+                raise InvalidWorkspaceIdError("The IDs 'default' and 'docucharm' are reserved for the canonical baseline.")
+
+            ws_dir = self._resolve_workspace_dir(valid_id)
+            with self._get_workspace_lock(valid_id):
+                if (ws_dir / "metadata.json").exists():
+                    raise DuplicateWorkspaceError(f"Workspace '{valid_id}' is already registered.")
+
+                ws_dir.mkdir(parents=True, exist_ok=True)
+                (ws_dir / "cache").mkdir(exist_ok=True)
+
+                display_name = name.strip() if name and name.strip() else identity.full_name
+                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                live_src = ws_dir / "source"
+
+                meta = WorkspaceMetadata(
+                    id=valid_id,
+                    name=display_name,
+                    display_path=identity.canonical_url,
+                    repo_path=str(live_src),
+                    created_at=now_iso,
+                    status="unindexed",
+                    is_canonical=False,
+                    source_type="github",
+                    github_url=identity.canonical_url,
+                    github_owner=identity.owner,
+                    github_repo=identity.repo,
+                    commit_sha=None,
                 )
 
-        if workspace_id:
-            valid_id = self.validate_workspace_id(workspace_id)
-        else:
-            base_id = self.validate_workspace_id(identity.default_workspace_id)
-            valid_id = base_id
-            # Collision handling: if workspace directory already exists for another repo, append suffix
-            if (self.workspaces_dir / valid_id).exists():
-                for i in range(2, 100):
-                    candidate_id = f"{base_id[:58]}-{i}"
-                    if not (self.workspaces_dir / candidate_id).exists():
-                        valid_id = candidate_id
-                        break
+                meta_file = ws_dir / "metadata.json"
+                atomic_write_json(meta_file, meta.to_dict(mask_absolute_path=False))
 
-        if valid_id.lower() in ("default", "docucharm"):
-            raise InvalidWorkspaceIdError("The IDs 'default' and 'docucharm' are reserved for the canonical baseline.")
+                return self.get_workspace(valid_id)
 
-        ws_dir = self._resolve_workspace_dir(valid_id)
-        ws_dir.mkdir(parents=True, exist_ok=True)
-        (ws_dir / "cache").mkdir(exist_ok=True)
+    def register_and_index_github_workspace(
+        self,
+        url: str,
+        workspace_id: Optional[str] = None,
+        name: Optional[str] = None,
+        auto_index: bool = True,
+        timeout_seconds: int = 60,
+        max_files: Optional[int] = None,
+        max_file_size_kb: int = 512,
+        max_unit_lines: int = 250,
+        allow_duplicate: bool = False,
+    ) -> Workspace:
+        """Register a GitHub workspace and optionally fetch+index with rollback on initial failure."""
+        if auto_index:
+            validate_github_max_files(max_files)
+            self._validate_local_limits(None, max_file_size_kb, max_unit_lines)
 
-        display_name = name.strip() if name and name.strip() else identity.full_name
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        live_src = ws_dir / "source"
-
-        meta = WorkspaceMetadata(
-            id=valid_id,
-            name=display_name,
-            display_path=identity.canonical_url,
-            repo_path=str(live_src),
-            created_at=now_iso,
-            status="unindexed",
-            is_canonical=False,
-            source_type="github",
-            github_url=identity.canonical_url,
-            github_owner=identity.owner,
-            github_repo=identity.repo,
-            commit_sha=None,
+        ws = self.register_github_workspace(
+            url=url,
+            workspace_id=workspace_id,
+            name=name,
+            allow_duplicate=allow_duplicate,
         )
+        if not auto_index:
+            return ws
 
-        meta_file = ws_dir / "metadata.json"
-        with open(meta_file, "w", encoding="utf-8") as f:
-            json.dump(meta.to_dict(mask_absolute_path=False), f, indent=2)
+        created_stamp = ws.metadata.created_at
+        try:
+            return self.fetch_and_index_github_workspace(
+                ws.id,
+                timeout_seconds=timeout_seconds,
+                max_files=max_files,
+                max_file_size_kb=max_file_size_kb,
+                max_unit_lines=max_unit_lines,
+            )
+        except Exception as ingest_err:
+            # Roll back only the workspace created by this operation if not already ready
+            rollback_err: Optional[Exception] = None
+            try:
+                with self._registration_lock:
+                    with self._get_workspace_lock(ws.id):
+                        meta_file = ws.workspace_dir / "metadata.json"
+                        if ws.workspace_dir.exists() and meta_file.exists():
+                            with open(meta_file, "r", encoding="utf-8") as mf:
+                                current_meta = json.load(mf)
+                            if (
+                                current_meta.get("created_at") == created_stamp
+                                and not current_meta.get("is_canonical")
+                                and current_meta.get("status") != "ready"
+                            ):
+                                _safe_remove_dir(ws.workspace_dir, self.workspaces_dir)
+                                logger.info("Rolled back failed initial GitHub workspace '%s'.", ws.id)
+            except Exception as cleanup_exc:
+                rollback_err = cleanup_exc
+                logger.warning(
+                    "Failed rolling back incomplete GitHub workspace '%s': %s",
+                    ws.id,
+                    sanitize_error_message(cleanup_exc),
+                )
 
-        return self.get_workspace(valid_id)
+            if rollback_err is not None:
+                raise GithubIngestionError(
+                    f"Initial GitHub ingestion failed for '{ws.id}' and rollback cleanup failed: {sanitize_error_message(rollback_err)}"
+                ) from ingest_err
+            raise
 
     def fetch_and_index_github_workspace(
         self,
@@ -530,6 +655,8 @@ class WorkspaceManager:
           previous source, index, and commit SHA are retained.
         """
         valid_id = self.validate_workspace_id(repo_id)
+        effective_max_files = validate_github_max_files(max_files)
+        self._validate_local_limits(None, max_file_size_kb, max_unit_lines)
         with self._get_workspace_lock(valid_id):
             ws = self.get_workspace(valid_id)
             if ws.metadata.is_canonical:
@@ -555,7 +682,7 @@ class WorkspaceManager:
                     destination_dir=candidate_src,
                     expected_parent=ws.workspace_dir,
                     timeout_seconds=timeout_seconds,
-                    max_files=max_files or 2500,
+                    max_files=effective_max_files,
                 )
 
                 # Stage 2: Ingest and index candidate source into staging directory
@@ -563,7 +690,7 @@ class WorkspaceManager:
                 config = CodeSageConfig(
                     repo_root=candidate_src,
                     output_dir=staging_dir,
-                    max_files=max_files,
+                    max_files=effective_max_files,
                     max_file_size_bytes=max_file_size_kb * 1024,
                     max_unit_lines=max_unit_lines,
                 )
@@ -625,16 +752,17 @@ class WorkspaceManager:
                 self._recover_workspace_staging(ws.workspace_dir)
                 has_usable_index = (ws.workspace_dir / "source").exists() and ws.units_path.exists()
                 ws.metadata.status = "ready" if has_usable_index else "error"
-                ws.metadata.last_error = str(e)
+                ws.metadata.last_error = sanitize_error_message(e)
                 self._save_metadata(ws)
                 raise
             except Exception as e:
                 self._recover_workspace_staging(ws.workspace_dir)
                 has_usable_index = (ws.workspace_dir / "source").exists() and ws.units_path.exists()
                 ws.metadata.status = "ready" if has_usable_index else "error"
-                ws.metadata.last_error = str(e)
+                safe_err = sanitize_error_message(e)
+                ws.metadata.last_error = safe_err
                 self._save_metadata(ws)
-                raise GithubIngestionError(f"GitHub ingestion failed for workspace '{repo_id}': {e}") from e
+                raise GithubIngestionError(f"GitHub ingestion failed for workspace '{repo_id}': {safe_err}") from e
 
     def refresh_github_workspace(
         self,
@@ -652,8 +780,12 @@ class WorkspaceManager:
         If fetch/index fails, the previous working source, index, and commit SHA are retained.
         """
         valid_id = self.validate_workspace_id(repo_id)
+        effective_max_files = validate_github_max_files(max_files)
+        self._validate_local_limits(None, max_file_size_kb, max_unit_lines)
         with self._get_workspace_lock(valid_id):
             ws = self.get_workspace(valid_id)
+            if ws.metadata.is_canonical:
+                raise WorkspaceError("The canonical research baseline is immutable and cannot be reindexed.")
             if ws.metadata.source_type != "github" or not ws.metadata.github_url:
                 raise WorkspaceError(f"Workspace '{repo_id}' is not a GitHub repository workspace.")
 
@@ -672,13 +804,19 @@ class WorkspaceManager:
                     destination_dir=candidate_src,
                     expected_parent=ws.workspace_dir,
                     timeout_seconds=timeout_seconds,
-                    max_files=max_files or 2500,
+                    max_files=effective_max_files,
                 )
+            except (OversizedRepositoryError, UnsafeRepositoryContentError, GithubFetchError) as e:
+                self._recover_workspace_staging(ws.workspace_dir)
+                ws.metadata.last_error = f"Refresh failed: {sanitize_error_message(e)}"
+                self._save_metadata(ws)
+                raise
             except Exception as e:
                 self._recover_workspace_staging(ws.workspace_dir)
-                ws.metadata.last_error = f"Refresh failed: {e}"
+                safe_err = sanitize_error_message(e)
+                ws.metadata.last_error = f"Refresh failed: {safe_err}"
                 self._save_metadata(ws)
-                raise GithubFetchError(f"Refresh failed for workspace '{repo_id}': {e}") from e
+                raise GithubFetchError(f"Refresh failed for workspace '{repo_id}': {safe_err}") from e
 
             # If commit SHA is unchanged and index is ready, report up to date without reindexing
             if previous_sha and fetch_res.commit_sha == previous_sha and ws.is_ready:
@@ -695,7 +833,7 @@ class WorkspaceManager:
                 config = CodeSageConfig(
                     repo_root=candidate_src,
                     output_dir=staging_dir,
-                    max_files=max_files,
+                    max_files=effective_max_files,
                     max_file_size_bytes=max_file_size_kb * 1024,
                     max_unit_lines=max_unit_lines,
                 )
@@ -781,28 +919,43 @@ class WorkspaceManager:
             raise WorkspaceError("The canonical research baseline workspace cannot be deleted.")
 
         valid_id = self.validate_workspace_id(repo_id)
-        with self._get_workspace_lock(valid_id):
-            ws_dir = self._resolve_workspace_dir(valid_id)
-            if not ws_dir.exists():
-                raise WorkspaceNotFoundError(f"Workspace '{repo_id}' not found.")
+        with self._registration_lock:
+            with self._get_workspace_lock(valid_id):
+                ws_dir = self._resolve_workspace_dir(valid_id)
+                if not ws_dir.exists():
+                    raise WorkspaceNotFoundError(f"Workspace '{repo_id}' not found.")
 
-            # Validate target immediately before destructive removal
-            resolved_ws = ws_dir.resolve()
-            resolved_parent = self.workspaces_dir.resolve()
-            if resolved_ws == resolved_parent or resolved_ws.parent != resolved_parent:
-                raise UnsafePathError(f"Refusing to delete unsafe workspace directory: {ws_dir}")
+                # Validate target immediately before destructive removal
+                resolved_ws = ws_dir.resolve()
+                resolved_parent = self.workspaces_dir.resolve()
+                if resolved_ws == resolved_parent or resolved_ws.parent != resolved_parent:
+                    raise UnsafePathError("Refusing to delete unsafe workspace directory.")
 
-            # If the workspace directory itself is a symlink/junction, unlink without traversal
-            if ws_dir.is_symlink():
-                ws_dir.unlink()
-            else:
-                def on_exc(fn, path, exc_info):
-                    try:
-                        os.chmod(path, 0o777)
-                        fn(path)
-                    except Exception:
-                        pass
-                shutil.rmtree(ws_dir, onexc=on_exc)
+                # If the workspace directory itself is a symlink/junction, unlink without traversal
+                if is_link_or_junction(ws_dir):
+                    ws_dir.unlink()
+                else:
+                    cleanup_errors: List[str] = []
+
+                    def on_exc(fn, path, exc_info):
+                        try:
+                            os.chmod(path, 0o777)
+                            fn(path)
+                        except Exception as err:
+                            cleanup_errors.append(str(err))
+
+                    shutil.rmtree(ws_dir, onexc=on_exc)
+                    if ws_dir.exists():
+                        raise WorkspaceError(
+                            f"Failed to remove workspace directory '{valid_id}': {sanitize_error_message('; '.join(cleanup_errors) or 'path still exists')}"
+                        )
+
+                # Clean up per-workspace lock entry only if not held
+                clean_key = valid_id.strip().lower()
+                with self._locks_guard:
+                    lock_obj = self._workspace_locks.get(clean_key)
+                    if lock_obj is not None and not lock_obj.locked():
+                        self._workspace_locks.pop(clean_key, None)
 
     def _publish_staged_artifacts(self, staging_dir: Path, ws: Workspace) -> None:
         """Atomically validate and publish candidate index artifacts to target workspace directory."""
@@ -848,6 +1001,7 @@ class WorkspaceManager:
         Uses transactional staging to prevent partial or corrupted index publication.
         """
         valid_id = self.validate_workspace_id(repo_id)
+        effective_max_files = self._validate_local_limits(max_files, max_file_size_kb, max_unit_lines)
         with self._get_workspace_lock(valid_id):
             ws = self.get_workspace(valid_id)
             if ws.metadata.is_canonical:
@@ -855,7 +1009,9 @@ class WorkspaceManager:
 
             repo_root = Path(ws.metadata.repo_path).resolve()
             if not repo_root.exists() or not repo_root.is_dir():
-                raise UnsafePathError(f"Target repository path no longer exists: {ws.metadata.repo_path}")
+                raise UnsafePathError(
+                    f"Target repository path no longer exists: {sanitize_error_message(ws.metadata.repo_path)}"
+                )
 
             # Mark status as indexing
             ws.metadata.status = "indexing"
@@ -871,12 +1027,20 @@ class WorkspaceManager:
                 config = CodeSageConfig(
                     repo_root=repo_root,
                     output_dir=staging_dir,
-                    max_files=max_files,
+                    max_files=effective_max_files,
                     max_file_size_bytes=max_file_size_kb * 1024,
                     max_unit_lines=max_unit_lines,
                 )
                 indexer = CodeSageIndexer(config)
                 index_result = indexer.build_index()
+
+                if (
+                    max_files is None
+                    and index_result.scan_result.skip_reasons_count.get("max_files_limit_reached", 0) > 0
+                ):
+                    raise WorkspaceError(
+                        f"Repository exceeds local indexing maximum limit ({MAX_LOCAL_FILES_LIMIT} files)."
+                    )
 
                 # 2. Build Relationship Graph into staging_dir
                 graph_builder = RepositoryGraphBuilder(repo_root=repo_root)
@@ -921,9 +1085,10 @@ class WorkspaceManager:
             except Exception as e:
                 # Retain previous ready state if valid index exists on disk, otherwise mark error
                 ws.metadata.status = "error" if not ws.units_path.exists() else "ready"
-                ws.metadata.last_error = str(e)
+                safe_err = sanitize_error_message(e)
+                ws.metadata.last_error = safe_err
                 self._save_metadata(ws)
-                raise WorkspaceError(f"Indexing failed for workspace '{repo_id}': {e}") from e
+                raise WorkspaceError(f"Indexing failed for workspace '{repo_id}': {safe_err}") from e
             finally:
                 if staging_dir.exists():
                     shutil.rmtree(staging_dir, ignore_errors=True)
@@ -931,6 +1096,7 @@ class WorkspaceManager:
     def incremental_index(
         self,
         repo_id: str,
+        max_files: Optional[int] = None,
         max_file_size_kb: int = 512,
         max_unit_lines: int = 250,
     ) -> Tuple[Workspace, Dict[str, Any]]:
@@ -942,18 +1108,26 @@ class WorkspaceManager:
         Falls back safely to full indexing if previous manifest/index is missing or diff is large.
         """
         valid_id = self.validate_workspace_id(repo_id)
+        effective_max_files = self._validate_local_limits(max_files, max_file_size_kb, max_unit_lines)
         with self._get_workspace_lock(valid_id):
             ws = self.get_workspace(valid_id)
             if ws.metadata.is_canonical:
                 raise WorkspaceError("The canonical research baseline is immutable and cannot be reindexed.")
 
             if not ws.units_path.exists() or not ws.manifest_path.exists():
-                ws = self.index_workspace(valid_id, max_file_size_kb=max_file_size_kb, max_unit_lines=max_unit_lines)
+                ws = self.index_workspace(
+                    valid_id,
+                    max_files=max_files,
+                    max_file_size_kb=max_file_size_kb,
+                    max_unit_lines=max_unit_lines,
+                )
                 return ws, {"mode": "full_fallback", "added": 0, "modified": 0, "deleted": 0}
 
             repo_root = Path(ws.metadata.repo_path).resolve()
             if not repo_root.exists() or not repo_root.is_dir():
-                raise UnsafePathError(f"Target repository path no longer exists: {ws.metadata.repo_path}")
+                raise UnsafePathError(
+                    f"Target repository path no longer exists: {sanitize_error_message(ws.metadata.repo_path)}"
+                )
 
             staging_dir = ws.workspace_dir / ".staging_tmp"
             if staging_dir.exists():
@@ -977,6 +1151,7 @@ class WorkspaceManager:
                 config = CodeSageConfig(
                     repo_root=repo_root,
                     output_dir=ws.workspace_dir,
+                    max_files=effective_max_files,
                     max_file_size_bytes=max_file_size_kb * 1024,
                     max_unit_lines=max_unit_lines,
                 )
@@ -984,13 +1159,26 @@ class WorkspaceManager:
                 scanner = RepositoryScanner(config)
                 scan_result = scanner.scan()
 
+                if (
+                    max_files is None
+                    and scan_result.skip_reasons_count.get("max_files_limit_reached", 0) > 0
+                ):
+                    raise WorkspaceError(
+                        f"Repository exceeds local indexing maximum limit ({MAX_LOCAL_FILES_LIMIT} files)."
+                    )
+
                 curr_files: Dict[str, str] = {}
                 for file_path in scan_result.source_files:
                     try:
                         rel_p = file_path.resolve().relative_to(repo_root).as_posix()
                         with open(file_path, "rb") as bf:
                             curr_files[rel_p] = hashlib.sha256(bf.read()).hexdigest()
-                    except Exception:
+                    except Exception as hash_err:
+                        logger.warning(
+                            "Skipped hashing file in workspace '%s': %s",
+                            valid_id,
+                            sanitize_error_message(hash_err),
+                        )
                         continue
 
                 added = [p for p in curr_files if p not in prev_files]
@@ -1010,7 +1198,12 @@ class WorkspaceManager:
 
                 # If large portion of files changed, safely fall back to full rebuild
                 if len(added) + len(deleted) + len(modified) > max(10, len(curr_files) // 2):
-                    ws = self.index_workspace(valid_id, max_file_size_kb=max_file_size_kb, max_unit_lines=max_unit_lines)
+                    ws = self.index_workspace(
+                        valid_id,
+                        max_files=max_files,
+                        max_file_size_kb=max_file_size_kb,
+                        max_unit_lines=max_unit_lines,
+                    )
                     stats["mode"] = "full_fallback_due_to_large_diff"
                     return ws, stats
 
@@ -1027,7 +1220,9 @@ class WorkspaceManager:
                 for rel_p in added + modified:
                     full_path = repo_root / rel_p
                     if full_path.exists():
-                        # Prevent symlink traversal outside repo boundary during extraction
+                        # Prevent symlink or junction traversal outside repo boundary during extraction
+                        if is_link_or_junction(full_path):
+                            continue
                         try:
                             resolved_p = full_path.resolve()
                             if resolved_p != repo_root and repo_root not in resolved_p.parents:
@@ -1043,8 +1238,13 @@ class WorkspaceManager:
                             )
                             for u in ext_units:
                                 fresh_units.append(u.to_dict())
-                        except Exception:
-                            pass
+                        except Exception as ext_err:
+                            logger.warning(
+                                "Incremental extraction failed for '%s' in workspace '%s': %s",
+                                rel_p,
+                                valid_id,
+                                sanitize_error_message(ext_err),
+                            )
 
                 all_units = surviving_units + fresh_units
                 all_units.sort(key=lambda u: (u.get("repository_relative_path", ""), u.get("start_line", 0), u.get("unit_id", "")))
@@ -1083,23 +1283,33 @@ class WorkspaceManager:
                 self._save_metadata(ws)
 
                 return ws, stats
+            except WorkspaceError:
+                ws.metadata.status = "ready" if ws.units_path.exists() else "error"
+                self._save_metadata(ws)
+                raise
             except Exception as e:
                 # If staging or publication fails, fall back to clean full rebuild
                 try:
-                    ws = self.index_workspace(valid_id, max_file_size_kb=max_file_size_kb, max_unit_lines=max_unit_lines)
-                    return ws, {"mode": "full_fallback_due_to_error", "error": str(e)}
+                    ws = self.index_workspace(
+                        valid_id,
+                        max_files=max_files,
+                        max_file_size_kb=max_file_size_kb,
+                        max_unit_lines=max_unit_lines,
+                    )
+                    return ws, {"mode": "full_fallback_due_to_error", "error": sanitize_error_message(e)}
                 except Exception as fb_err:
-                    ws.metadata.last_error = f"Incremental failed: {e}; Fallback failed: {fb_err}"
+                    safe_err = f"Incremental failed: {sanitize_error_message(e)}; Fallback failed: {sanitize_error_message(fb_err)}"
+                    ws.metadata.last_error = safe_err
+                    ws.metadata.status = "ready" if ws.units_path.exists() else "error"
                     self._save_metadata(ws)
-                    raise WorkspaceError(ws.metadata.last_error) from fb_err
+                    raise WorkspaceError(safe_err) from fb_err
             finally:
                 if staging_dir.exists():
                     shutil.rmtree(staging_dir, ignore_errors=True)
 
     def _save_metadata(self, ws: Workspace) -> None:
-        """Persist workspace metadata to disk."""
+        """Persist workspace metadata atomically to disk."""
         if ws.metadata.is_canonical:
             return
         meta_file = ws.workspace_dir / "metadata.json"
-        with open(meta_file, "w", encoding="utf-8") as f:
-            json.dump(ws.metadata.to_dict(mask_absolute_path=False), f, indent=2)
+        atomic_write_json(meta_file, ws.metadata.to_dict(mask_absolute_path=False))

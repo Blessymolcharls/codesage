@@ -14,6 +14,7 @@ from codesage.config import (
     SECRET_EXTENSIONS,
     SECRET_FILENAME_PREFIXES,
 )
+from codesage.path_safety import is_link_or_junction, is_within_directory
 
 
 @dataclass
@@ -46,12 +47,8 @@ class RepositoryScanner:
         self.output_dir = config.output_dir.resolve()
 
     def is_safe_path(self, path: Path) -> bool:
-        """Verify that path does not escape the repository root via symlinks."""
-        try:
-            resolved = path.resolve()
-            return resolved == self.repo_root or self.repo_root in resolved.parents
-        except (OSError, RuntimeError):
-            return False
+        """Verify that path resolves strictly inside repository root (handling symlinks/junctions)."""
+        return is_within_directory(path, self.repo_root)
 
     def is_output_dir(self, dir_path: Path) -> bool:
         """Check if directory is the configured CodeSage output directory."""
@@ -86,8 +83,8 @@ class RepositoryScanner:
                 dir_path = root_path / d
                 rel_d = self._to_relative(dir_path)
 
-                # Check if symlinked directory points outside
-                if dir_path.is_symlink() and not self.is_safe_path(dir_path):
+                # Skip directory symlinks, Windows junctions, or any resolved escape outside repo root
+                if is_link_or_junction(dir_path) or not self.is_safe_path(dir_path):
                     result.record_skip(rel_d, "symlink_outside_root")
                     continue
 
@@ -119,8 +116,8 @@ class RepositoryScanner:
                     result.record_skip(rel_path, "max_files_limit_reached")
                     continue
 
-                # Check symlink safety
-                if file_path.is_symlink() and not self.is_safe_path(file_path):
+                # Check symlink / junction safety and strict path containment
+                if not self.is_safe_path(file_path):
                     result.record_skip(rel_path, "symlink_outside_root")
                     continue
 

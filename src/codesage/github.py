@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -12,6 +13,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
+
+from codesage.path_safety import (
+    is_link_or_junction,
+    is_within_directory,
+    sanitize_error_message,
+)
+
+logger = logging.getLogger("codesage.github")
+
+DEFAULT_GITHUB_MAX_FILES = 2500
+MAX_GITHUB_FILES_LIMIT = 5000
 
 
 # GitHub username: 1-39 alphanumeric characters or single non-consecutive hyphens, not start/end with hyphen
@@ -219,18 +231,42 @@ def _safe_remove_dir(target_dir: Path, expected_parent: Path) -> None:
             f"Refusing to delete directory outside expected parent: {target_dir}"
         )
 
-    if target_dir.is_symlink():
+    if is_link_or_junction(target_dir):
         target_dir.unlink()
     else:
+        cleanup_errors: List[str] = []
+
         # On Windows, read-only files in .git/ or repo snapshots require chmod before rmtree
         def on_exc(fn, path, exc_info):
             try:
                 os.chmod(path, 0o777)
                 fn(path)
-            except Exception:
-                pass
+            except Exception as err:
+                cleanup_errors.append(str(err))
 
         shutil.rmtree(target_dir, onexc=on_exc)
+        if target_dir.exists():
+            logger.warning(
+                "Incomplete cleanup for directory '%s': %s",
+                target_dir.name,
+                sanitize_error_message("; ".join(cleanup_errors) or "directory still exists"),
+            )
+            raise GithubIngestionError(
+                f"Failed to completely remove staged directory '{target_dir.name}'."
+            )
+
+
+def validate_github_max_files(max_files: Optional[int]) -> int:
+    """Validate GitHub repository file limit without silent clamping."""
+    if max_files is None:
+        return DEFAULT_GITHUB_MAX_FILES
+    if isinstance(max_files, bool) or not isinstance(max_files, int):
+        raise GithubIngestionError("max_files must be an integer between 1 and 5000.")
+    if max_files < 1 or max_files > MAX_GITHUB_FILES_LIMIT:
+        raise GithubIngestionError(
+            f"max_files for GitHub ingestion must be between 1 and {MAX_GITHUB_FILES_LIMIT}, got {max_files}."
+        )
+    return max_files
 
 
 def fetch_github_repository(
@@ -238,7 +274,7 @@ def fetch_github_repository(
     destination_dir: Path,
     expected_parent: Path,
     timeout_seconds: int = 60,
-    max_files: int = 2500,
+    max_files: int = DEFAULT_GITHUB_MAX_FILES,
     max_total_bytes: int = 50 * 1024 * 1024,
     max_file_size_bytes: int = 10 * 1024 * 1024,
 ) -> FetchResult:
@@ -256,12 +292,13 @@ def fetch_github_repository(
     9. Inspects filesystem entries and rejects symlinks pointing outside destination.
     10. Completely cleans up destination if any failure, timeout, or limit violation occurs.
     """
+    effective_max_files = validate_github_max_files(max_files)
     resolved_dest = destination_dir.resolve()
     resolved_parent = expected_parent.resolve()
 
     if resolved_dest == resolved_parent or resolved_parent not in resolved_dest.parents:
         raise UnsafeRepositoryContentError(
-            f"Destination directory escapes expected parent boundary: {destination_dir}"
+            f"Destination directory escapes expected parent boundary: {sanitize_error_message(destination_dir)}"
         )
 
     # Clean existing destination if present
@@ -306,19 +343,22 @@ def fetch_github_repository(
         )
     except subprocess.TimeoutExpired as e:
         _safe_remove_dir(destination_dir, expected_parent)
+        logger.warning("Git clone timed out for '%s' after %ss", identity.canonical_url, timeout_seconds)
         raise GithubFetchError(
             f"Git clone operation timed out after {timeout_seconds}s for {identity.canonical_url}"
         ) from e
     except Exception as e:
         _safe_remove_dir(destination_dir, expected_parent)
-        raise GithubFetchError(f"Git execution failure: {e}") from e
+        safe_err = sanitize_error_message(e)
+        logger.warning("Git clone execution failure for '%s': %s", identity.canonical_url, safe_err)
+        raise GithubFetchError(f"Git execution failure: {safe_err}") from e
 
     if res.returncode != 0:
         _safe_remove_dir(destination_dir, expected_parent)
-        # Sanitize error message to avoid leaking local paths
+        # Sanitize error message to avoid leaking local paths or credentials
         err_msg = res.stderr.strip() or res.stdout.strip() or f"exit code {res.returncode}"
-        # Filter local path disclosure
-        sanitized_err = re.sub(r"[a-zA-Z]:[\\/][^\s]+", "[REDACTED_PATH]", err_msg)
+        sanitized_err = sanitize_error_message(err_msg)
+        logger.warning("Git clone non-zero exit (%s) for '%s': %s", res.returncode, identity.canonical_url, sanitized_err)
         raise GithubFetchError(f"Failed to clone repository: {sanitized_err}")
 
     # Extract and validate pinned commit SHA
@@ -363,40 +403,45 @@ def fetch_github_repository(
     for root_str, dirs, files in os.walk(str(destination_dir), followlinks=False):
         curr_dir = Path(root_str)
 
-        # Check directory symlinks
-        if curr_dir.is_symlink():
-            try:
-                res_d = curr_dir.resolve()
-                if res_d != resolved_dest and resolved_dest not in res_d.parents:
-                    _safe_remove_dir(destination_dir, expected_parent)
-                    raise UnsafeRepositoryContentError(
-                        f"Repository contains directory symlink escaping root: {curr_dir.name}"
-                    )
-            except Exception:
+        # Reject directory symlinks, Windows junctions, or resolved paths outside destination root
+        if is_link_or_junction(curr_dir) or not is_within_directory(curr_dir, resolved_dest):
+            dirs.clear()
+            _safe_remove_dir(destination_dir, expected_parent)
+            raise UnsafeRepositoryContentError(
+                f"Repository contains unsafe directory link escaping root: {curr_dir.name}"
+            )
+
+        # Inspect child directory entries proactively to detect Windows junctions before descent
+        for d in list(dirs):
+            child_dir = curr_dir / d
+            if is_link_or_junction(child_dir) or not is_within_directory(child_dir, resolved_dest):
+                dirs.clear()
                 _safe_remove_dir(destination_dir, expected_parent)
-                raise UnsafeRepositoryContentError(f"Failed to resolve directory symlink safely: {curr_dir.name}")
+                raise UnsafeRepositoryContentError(
+                    f"Repository contains directory link escaping root: {child_dir.name}"
+                )
 
         for f in files:
             file_path = curr_dir / f
 
-            # Check file symlinks
-            if file_path.is_symlink():
-                try:
-                    res_f = file_path.resolve()
-                    if res_f != resolved_dest and resolved_dest not in res_f.parents:
-                        _safe_remove_dir(destination_dir, expected_parent)
-                        raise UnsafeRepositoryContentError(
-                            f"Repository contains file symlink escaping root: {f}"
-                        )
-                except Exception:
+            # Check file symlinks, junctions, and resolved containment
+            if is_link_or_junction(file_path):
+                if not is_within_directory(file_path, resolved_dest):
                     _safe_remove_dir(destination_dir, expected_parent)
-                    raise UnsafeRepositoryContentError(f"Failed to resolve file symlink safely: {f}")
+                    raise UnsafeRepositoryContentError(
+                        f"Repository contains file symlink escaping root: {f}"
+                    )
+            elif not is_within_directory(file_path, resolved_dest):
+                _safe_remove_dir(destination_dir, expected_parent)
+                raise UnsafeRepositoryContentError(
+                    f"Repository contains file path escaping root: {f}"
+                )
 
             total_files += 1
-            if total_files > max_files:
+            if total_files > effective_max_files:
                 _safe_remove_dir(destination_dir, expected_parent)
                 raise OversizedRepositoryError(
-                    f"Repository exceeds maximum file count limit ({max_files} files)."
+                    f"Repository exceeds maximum file count limit ({effective_max_files} files)."
                 )
 
             try:

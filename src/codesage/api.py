@@ -1,8 +1,7 @@
 """FastAPI backend server wrapping CodeSage code search, multi-repository workspaces, and evaluation."""
 
 import json
-import os
-import re
+import logging
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -14,11 +13,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from codesage.code_semantic import CodeTransformerRetriever
-from codesage.graph import RepositoryGraph, RepositoryGraphBuilder
-from codesage.graph_reranker import GraphContextReranker
-from codesage.hybrid import HybridRetriever, HybridSearchResult
-from codesage.retrieval import SearchResult, TfidfRetriever, load_code_units_from_jsonl
-from codesage.semantic import SemanticRetriever
 from codesage.github import (
     GithubFetchError,
     GithubIngestionError,
@@ -26,6 +20,12 @@ from codesage.github import (
     OversizedRepositoryError,
     UnsafeRepositoryContentError,
 )
+from codesage.graph import RepositoryGraph
+from codesage.graph_reranker import GraphContextReranker
+from codesage.hybrid import HybridRetriever
+from codesage.path_safety import sanitize_error_message
+from codesage.retrieval import SearchResult, TfidfRetriever
+from codesage.semantic import SemanticRetriever
 from codesage.workspace import (
     DuplicateWorkspaceError,
     InvalidWorkspaceIdError,
@@ -33,9 +33,10 @@ from codesage.workspace import (
     Workspace,
     WorkspaceError,
     WorkspaceManager,
-    WorkspaceMetadata,
     WorkspaceNotFoundError,
 )
+
+logger = logging.getLogger("codesage.api")
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -47,15 +48,6 @@ BENCHMARK_JSON_PATH = DATA_DIR / "benchmark_comparison.json"
 STUDY_JSON_PATH = DATA_DIR / "experiments" / "study_results.json"
 GRAPH_RERANK_JSON_PATH = DATA_DIR / "experiments" / "graph_reranking_results.json"
 HYBRID_JSON_PATH = DATA_DIR / "experiments" / "hybrid_fusion_results.json"
-
-
-def sanitize_error_message(msg: str) -> str:
-    """Mask absolute filesystem paths in error messages to prevent host information disclosure."""
-    # Mask Windows drive paths (e.g. C:\... or C:/...)
-    sanitized = re.sub(r"[a-zA-Z]:[\\/][^:\s\"']+", "[REDACTED_PATH]", str(msg))
-    # Mask POSIX paths
-    sanitized = re.sub(r"/(Users|home|etc|var|tmp|root)/[^\s\"']+", "[REDACTED_PATH]", sanitized)
-    return sanitized
 
 
 # Pydantic Request & Response Schemas
@@ -209,7 +201,8 @@ class RegisterGithubWorkspaceRequest(BaseModel):
     max_files: Optional[int] = Field(
         default=None,
         ge=1,
-        description="Optional limit on number of source files to scan",
+        le=5000,
+        description="Optional limit on number of source files to scan (1-5000)",
     )
     max_file_size_kb: int = Field(
         default=512,
@@ -227,7 +220,8 @@ class IndexWorkspaceRequest(BaseModel):
     max_files: Optional[int] = Field(
         default=None,
         ge=1,
-        description="Optional limit on number of source files to scan",
+        le=20000,
+        description="Optional limit on number of source files to scan (1-20000)",
     )
     max_file_size_kb: int = Field(
         default=512,
@@ -299,7 +293,11 @@ class WorkspaceContainer:
                     self.semantic_reranker = GraphContextReranker(sem, self.graph)
                     self.models_loaded.append("semantic_graph")
             except Exception as e:
-                pass
+                logger.warning(
+                    "Failed initializing semantic retriever for workspace '%s': %s",
+                    self.workspace.id,
+                    sanitize_error_message(e),
+                )
 
             try:
                 code_t = CodeTransformerRetriever(cache_dir=cache_dir, include_metadata=True)
@@ -311,7 +309,11 @@ class WorkspaceContainer:
                     self.code_reranker = GraphContextReranker(code_t, self.graph)
                     self.models_loaded.append("code_graph")
             except Exception as e:
-                pass
+                logger.warning(
+                    "Failed initializing code transformer retriever for workspace '%s': %s",
+                    self.workspace.id,
+                    sanitize_error_message(e),
+                )
 
             # 3. Fit Hybrid RRF
             if self.tfidf_retriever and self.code_retriever:
@@ -326,38 +328,85 @@ class WorkspaceContainer:
                     if self.graph:
                         self.models_loaded.append("hybrid_graph")
                 except Exception as e:
-                    pass
+                    logger.warning(
+                        "Failed initializing hybrid retriever for workspace '%s': %s",
+                        self.workspace.id,
+                        sanitize_error_message(e),
+                    )
 
         self.is_loaded = True
 
 
 # Global Application State Holder managing multi-workspace containers
 class EngineState:
-    """Manages workspace manager and dynamically caches fitted workspace containers."""
+    """Manages workspace manager and per-workspace container synchronization."""
 
     def __init__(self) -> None:
         self.workspace_manager = WorkspaceManager(DATA_DIR)
         self.containers: Dict[str, WorkspaceContainer] = {}
         self.neural_available: bool = False
         self._lock = threading.Lock()
+        self._container_locks: Dict[str, threading.Lock] = {}
+        self._workspace_versions: Dict[str, int] = {}
+
+    @staticmethod
+    def _canonical_key(workspace_id: str) -> str:
+        clean = (workspace_id or "").strip()
+        if not clean or clean.lower() in ("default", "docucharm"):
+            return "default"
+        return clean
+
+    def _get_container_lock(self, key: str) -> threading.Lock:
+        norm = key.lower()
+        with self._lock:
+            if norm not in self._container_locks:
+                self._container_locks[norm] = threading.Lock()
+            return self._container_locks[norm]
 
     def get_container(self, workspace_id: str = "default") -> WorkspaceContainer:
-        """Get or lazily load container for specified workspace with thread safety."""
-        clean_id = workspace_id.strip() if workspace_id else "default"
-        with self._lock:
-            ws = self.workspace_manager.get_workspace(clean_id)
-            if ws.id not in self.containers:
-                container = WorkspaceContainer(ws)
+        """Get or lazily load container using per-workspace locking and version validation."""
+        clean_id = self._canonical_key(workspace_id)
+        ws = self.workspace_manager.get_workspace(clean_id)
+        ws_key = ws.id
+        ws_lock = self._get_container_lock(ws_key)
+
+        with ws_lock:
+            while True:
+                with self._lock:
+                    existing = self.containers.get(ws_key)
+                    if existing is not None:
+                        return existing
+                    gen_before = self._workspace_versions.get(ws_key, 0)
+
+                # Refresh workspace snapshot and load outside global state lock
+                ws_fresh = self.workspace_manager.get_workspace(ws_key)
+                container = WorkspaceContainer(ws_fresh)
                 container.load(neural_available=self.neural_available)
-                self.containers[ws.id] = container
-            return self.containers[ws.id]
+
+                with self._lock:
+                    if self._workspace_versions.get(ws_key, 0) == gen_before:
+                        self.containers[ws_key] = container
+                        return container
+                    # Re-check or reload if workspace was invalidated concurrently during load
 
     def invalidate_container(self, workspace_id: str) -> None:
-        """Evict cached container to reload newly indexed units/models with thread safety."""
-        clean_id = workspace_id.strip().lower()
+        """Evict cached container and bump version generation to block stale publication."""
+        clean = (workspace_id or "").strip()
+        keys = {clean, clean.lower(), self._canonical_key(clean)}
         with self._lock:
-            self.containers.pop(clean_id, None)
-            self.containers.pop(workspace_id, None)
+            for k in keys:
+                if not k:
+                    continue
+                self.containers.pop(k, None)
+                self._workspace_versions[k] = self._workspace_versions.get(k, 0) + 1
+
+    def evict_container_lock(self, workspace_id: str) -> None:
+        """Remove unheld per-workspace lock entry after workspace deletion."""
+        norm = self._canonical_key(workspace_id).lower()
+        with self._lock:
+            lock_obj = self._container_locks.get(norm)
+            if lock_obj is not None and not lock_obj.locked():
+                self._container_locks.pop(norm, None)
 
     # Backward-compatible property delegates for canonical 'default' workspace
     @property
@@ -463,44 +512,54 @@ def register_workspace(req: RegisterWorkspaceRequest) -> Dict[str, Any]:
     try:
         ws = state.workspace_manager.register_workspace(req.id, req.repo_path, req.name)
         return ws.metadata.to_dict(mask_absolute_path=True)
-    except (InvalidWorkspaceIdError, UnsafePathError) as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except DuplicateWorkspaceError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=sanitize_error_message(e))
+    except (InvalidWorkspaceIdError, UnsafePathError, WorkspaceError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        logger.warning("Unexpected error registering workspace: %s", sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error while registering workspace.",
+        )
 
 
 @app.post("/api/workspaces/github", summary="Register & Ingest GitHub Workspace", status_code=status.HTTP_201_CREATED)
 def register_github_workspace_endpoint(req: RegisterGithubWorkspaceRequest) -> Dict[str, Any]:
-    """Register and safely ingest a public GitHub repository with snapshot isolation."""
+    """Register and safely ingest a public GitHub repository with rollback on initial failure."""
     try:
-        ws = state.workspace_manager.register_github_workspace(req.url, name=req.name)
+        ws = state.workspace_manager.register_and_index_github_workspace(
+            url=req.url,
+            name=req.name,
+            auto_index=req.auto_index,
+            max_files=req.max_files,
+            max_file_size_kb=req.max_file_size_kb,
+        )
         if req.auto_index:
-            ws = state.workspace_manager.fetch_and_index_github_workspace(
-                ws.id,
-                max_files=req.max_files,
-                max_file_size_kb=req.max_file_size_kb,
-            )
             state.invalidate_container(ws.id)
 
-        resp = ws.metadata.to_dict(mask_absolute_path=True)
-        return resp
+        return ws.metadata.to_dict(mask_absolute_path=True)
     except InvalidGithubUrlError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
     except DuplicateWorkspaceError as e:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=sanitize_error_message(e))
     except OversizedRepositoryError as e:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
+        raise HTTPException(status_code=413, detail=sanitize_error_message(e))
     except UnsafeRepositoryContentError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        raise HTTPException(status_code=422, detail=sanitize_error_message(e))
     except GithubFetchError as e:
         err_msg = str(e)
         if "timed out" in err_msg.lower():
             raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=sanitize_error_message(err_msg))
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=sanitize_error_message(err_msg))
-    except (WorkspaceError, GithubIngestionError) as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(str(e)))
+    except (WorkspaceError, GithubIngestionError, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=sanitize_error_message(str(e)))
+        logger.warning("Unexpected error registering GitHub workspace: %s", sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error during GitHub workspace registration.",
+        )
 
 
 @app.get("/api/workspaces/{workspace_id}", summary="Get Workspace Details")
@@ -512,7 +571,7 @@ def get_workspace_details(workspace_id: str) -> Dict[str, Any]:
     except WorkspaceNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Workspace '{workspace_id}' not found.")
     except WorkspaceError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(str(e)))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
 
 
 @app.post("/api/workspaces/{workspace_id}/index", summary="Index Workspace")
@@ -530,6 +589,7 @@ def index_workspace_endpoint(
         if incremental:
             ws, stats = state.workspace_manager.incremental_index(
                 workspace_id,
+                max_files=max_files,
                 max_file_size_kb=max_file_size_kb,
                 max_unit_lines=max_unit_lines,
             )
@@ -542,16 +602,20 @@ def index_workspace_endpoint(
             )
             stats = {"mode": "full", "unit_count": ws.metadata.unit_count}
 
-        state.invalidate_container(workspace_id)
+        state.invalidate_container(ws.id)
         resp = ws.metadata.to_dict(mask_absolute_path=True)
         resp["index_stats"] = stats
         return resp
     except WorkspaceNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Workspace '{workspace_id}' not found.")
-    except WorkspaceError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(str(e)))
+    except (WorkspaceError, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Indexing failed: {sanitize_error_message(str(e))}")
+        logger.warning("Unexpected error indexing workspace '%s': %s", workspace_id, sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Indexing failed due to an unexpected internal error.",
+        )
 
 
 @app.post("/api/workspaces/{workspace_id}/refresh", summary="Refresh GitHub Workspace")
@@ -572,23 +636,27 @@ def refresh_github_workspace_endpoint(
             max_unit_lines=max_unit_lines,
         )
         if res.get("status") == "updated":
-            state.invalidate_container(workspace_id)
+            state.invalidate_container(ws.id)
         return res
     except WorkspaceNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Workspace '{workspace_id}' not found.")
     except OversizedRepositoryError as e:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
+        raise HTTPException(status_code=413, detail=sanitize_error_message(e))
     except UnsafeRepositoryContentError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        raise HTTPException(status_code=422, detail=sanitize_error_message(e))
     except GithubFetchError as e:
         err_msg = str(e)
         if "timed out" in err_msg.lower():
             raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=sanitize_error_message(err_msg))
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=sanitize_error_message(err_msg))
-    except (WorkspaceError, GithubIngestionError) as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(str(e)))
+    except (WorkspaceError, GithubIngestionError, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=sanitize_error_message(str(e)))
+        logger.warning("Unexpected error refreshing workspace '%s': %s", workspace_id, sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error during workspace refresh.",
+        )
 
 
 @app.delete("/api/workspaces/{workspace_id}", summary="Delete Workspace Index")
@@ -597,6 +665,7 @@ def delete_workspace_endpoint(workspace_id: str) -> Dict[str, Any]:
     try:
         state.workspace_manager.delete_workspace(workspace_id)
         state.invalidate_container(workspace_id)
+        state.evict_container_lock(workspace_id)
         return {
             "status": "deleted",
             "id": workspace_id,
@@ -605,7 +674,13 @@ def delete_workspace_endpoint(workspace_id: str) -> Dict[str, Any]:
     except WorkspaceNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Workspace '{workspace_id}' not found.")
     except WorkspaceError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=sanitize_error_message(e))
+    except Exception as e:
+        logger.warning("Unexpected error deleting workspace '%s': %s", workspace_id, sanitize_error_message(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected internal error while deleting workspace.",
+        )
 
 
 # ==============================================================================
@@ -618,13 +693,19 @@ def get_health(workspace_id: str = Query(default="default")) -> Dict[str, Any]:
     target_id = workspace_id.strip() if workspace_id else "default"
     try:
         active_ws = state.get_container(target_id)
-        ws_info = state.workspace_manager.get_workspace(target_id)
+        ws_info = active_ws.workspace
         ws_name = ws_info.metadata.name
         ws_id = ws_info.id
-    except Exception:
+    except Exception as e:
+        logger.warning(
+            "Health check falling back to canonical 'default' workspace (requested '%s'): %s",
+            target_id,
+            sanitize_error_message(e),
+        )
         active_ws = state.get_container("default")
-        ws_name = "CodeSage Baseline"
-        ws_id = "default"
+        ws_info = active_ws.workspace
+        ws_name = ws_info.metadata.name
+        ws_id = ws_info.id
 
     workspaces = state.workspace_manager.list_workspaces()
     return {
@@ -644,11 +725,20 @@ def get_health(workspace_id: str = Query(default="default")) -> Dict[str, Any]:
 @app.get("/api/models", summary="List Available Retrieval Models")
 def get_models(workspace_id: str = Query(default="default")) -> List[ModelInfo]:
     """Return list of supported retrieval engines and specifications for active workspace."""
+    target_id = workspace_id.strip() if workspace_id and workspace_id.strip() else "default"
     try:
-        container = state.get_container(workspace_id)
+        container = state.get_container(target_id)
         loaded = container.models_loaded
-    except Exception:
-        loaded = state.models_loaded
+    except WorkspaceNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Workspace '{target_id}' not found.",
+        )
+    except WorkspaceError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=sanitize_error_message(e),
+        )
 
     models = [
         ModelInfo(
@@ -838,9 +928,10 @@ def search(request: SearchRequest) -> SearchResponse:
     try:
         raw_results: List[SearchResult] = retriever.search(clean_query, top_k=request.top_k)
     except Exception as e:
+        logger.warning("Search failed for model '%s': %s", request.model, sanitize_error_message(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Retriever execution failed for model '{request.model}': {str(e)}",
+            detail=f"Retriever execution failed for model '{request.model}'.",
         )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -958,7 +1049,8 @@ def compare_search(request: CompareRequest) -> CompareResponse:
                 latency_ms=q_latency,
                 results=items,
             )
-        except Exception:
+        except Exception as e:
+            logger.warning("Compare engine '%s' failed: %s", slug, sanitize_error_message(e))
             continue
 
     total_time_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
@@ -979,10 +1071,9 @@ def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, A
     Reads directly from persisted evaluation files. Supports canonical baseline ('default')
     as well as workspace-specific evaluation artifacts where available.
     """
-    out: Dict[str, Any] = {"workspace_id": workspace_id}
-
-    target_id = workspace_id.strip() if workspace_id else "default"
-    if target_id in ("default", "docucharm"):
+    target_id = workspace_id.strip() if workspace_id and workspace_id.strip() else "default"
+    if target_id.lower() in ("default", "docucharm"):
+        resolved_ws_id = "default"
         bench_path = BENCHMARK_JSON_PATH
         study_path = STUDY_JSON_PATH
         graph_path = GRAPH_RERANK_JSON_PATH
@@ -990,23 +1081,33 @@ def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, A
     else:
         try:
             ws = state.workspace_manager.get_workspace(target_id)
-            exp_dir = ws.workspace_dir / "experiments"
-            bench_path = exp_dir / "benchmark_comparison.json"
-            study_path = exp_dir / "study_results.json"
-            graph_path = exp_dir / "graph_reranking_results.json"
-            hybrid_path = exp_dir / "hybrid_fusion_results.json"
-        except Exception:
-            bench_path = BENCHMARK_JSON_PATH
-            study_path = STUDY_JSON_PATH
-            graph_path = GRAPH_RERANK_JSON_PATH
-            hybrid_path = HYBRID_JSON_PATH
+        except WorkspaceNotFoundError:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Workspace '{target_id}' not found.",
+            )
+        except WorkspaceError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=sanitize_error_message(e),
+            )
+
+        resolved_ws_id = ws.id
+        exp_dir = ws.workspace_dir / "experiments"
+        bench_path = exp_dir / "benchmark_comparison.json"
+        study_path = exp_dir / "study_results.json"
+        graph_path = exp_dir / "graph_reranking_results.json"
+        hybrid_path = exp_dir / "hybrid_fusion_results.json"
+
+    out: Dict[str, Any] = {"workspace_id": resolved_ws_id}
 
     # 1. 3-Way Benchmark
     if bench_path.exists():
         try:
             with open(bench_path, "r", encoding="utf-8") as f:
                 out["benchmark_comparison"] = json.load(f)
-        except Exception:
+        except Exception as e:
+            logger.warning("Failed reading benchmark JSON for '%s': %s", resolved_ws_id, sanitize_error_message(e))
             out["benchmark_comparison"] = None
     else:
         out["benchmark_comparison"] = None
@@ -1016,7 +1117,8 @@ def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, A
         try:
             with open(study_path, "r", encoding="utf-8") as f:
                 out["study_results"] = json.load(f)
-        except Exception:
+        except Exception as e:
+            logger.warning("Failed reading study JSON for '%s': %s", resolved_ws_id, sanitize_error_message(e))
             out["study_results"] = None
     else:
         out["study_results"] = None
@@ -1026,7 +1128,8 @@ def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, A
         try:
             with open(graph_path, "r", encoding="utf-8") as f:
                 out["graph_reranking_results"] = json.load(f)
-        except Exception:
+        except Exception as e:
+            logger.warning("Failed reading graph rerank JSON for '%s': %s", resolved_ws_id, sanitize_error_message(e))
             out["graph_reranking_results"] = None
     else:
         out["graph_reranking_results"] = None
@@ -1036,7 +1139,8 @@ def get_evaluations(workspace_id: str = Query(default="default")) -> Dict[str, A
         try:
             with open(hybrid_path, "r", encoding="utf-8") as f:
                 out["hybrid_fusion_results"] = json.load(f)
-        except Exception:
+        except Exception as e:
+            logger.warning("Failed reading hybrid fusion JSON for '%s': %s", resolved_ws_id, sanitize_error_message(e))
             out["hybrid_fusion_results"] = None
     else:
         out["hybrid_fusion_results"] = None
@@ -1062,7 +1166,7 @@ def get_code_unit(
     except WorkspaceError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=sanitize_error_message(str(e)),
+            detail=sanitize_error_message(e),
         )
 
     unit = container.code_units_by_id.get(clean_id)
@@ -1071,13 +1175,14 @@ def get_code_unit(
     if not unit:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Code unit '{unit_id}' not found in workspace '{workspace_id}'.",
+            detail=f"Code unit '{sanitize_error_message(clean_id)}' not found in workspace '{container.workspace.id}'.",
         )
 
-    # Gather graph context if available
+    # Gather graph context using the canonical resolved unit_id
+    resolved_uid = unit.get("unit_id", clean_id)
     graph_context: Dict[str, Any] = {"incoming": [], "outgoing": []}
     if container.graph:
-        node_id = f"unit:{unit_id}"
+        node_id = f"unit:{resolved_uid}"
         out_neighbors = container.graph.get_neighbors(node_id, direction="outgoing")
         in_neighbors = container.graph.get_neighbors(node_id, direction="incoming")
         graph_context["outgoing"] = [
@@ -1091,6 +1196,6 @@ def get_code_unit(
 
     return {
         "unit": unit,
-        "workspace_id": workspace_id,
+        "workspace_id": container.workspace.id,
         "graph_context": graph_context,
     }

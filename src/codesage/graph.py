@@ -18,6 +18,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from codesage.path_safety import is_link_or_junction, is_within_directory
+
 
 class RelationshipType(str, Enum):
     """Typed relationship edges in the repository graph."""
@@ -417,7 +419,7 @@ class RepositoryGraphBuilder:
             content = "\n".join(u.get("source_text") or u.get("source_code", "") for u in file_units)
             if self.repo_root:
                 fp = self.repo_root / p
-                if fp.exists():
+                if fp.exists() and not is_link_or_junction(fp) and is_within_directory(fp, self.repo_root):
                     try:
                         content = fp.read_text(encoding="utf-8", errors="replace")
                     except Exception:
@@ -548,7 +550,7 @@ class RepositoryGraphBuilder:
             content = ""
             if self.repo_root:
                 fp = self.repo_root / p
-                if fp.exists():
+                if fp.exists() and not is_link_or_junction(fp) and is_within_directory(fp, self.repo_root):
                     try:
                         content = fp.read_text(encoding="utf-8", errors="replace")
                     except Exception:
